@@ -280,7 +280,7 @@ kbd{font:600 11px/1 var(--body);border:1px solid currentColor;border-radius:4px;
 .empty{color:var(--muted);text-align:center;padding:36px 16px}
 .tfoot{padding:10px 14px 6px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px;background:var(--sunk);flex:0 1 auto;min-height:0;overflow:auto}
 /* Datos del pedido compactos: Retiro/Envío y nombre en una fila; dirección y "lejano" en otra; nota en una línea. */
-.orow{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px;align-items:stretch}
+.orow{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:8px;align-items:stretch}
 .orow.addr{grid-template-columns:minmax(0,1fr) auto}
 .orow .seg.compact label{padding:7px 4px;font-size:14px}
 .tfoot input.text{padding:8px 10px}
@@ -291,6 +291,8 @@ kbd{font:600 11px/1 var(--body);border:1px solid currentColor;border-radius:4px;
 .farchip{display:inline-flex;gap:6px;align-items:center;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer;font-weight:600;font-size:14px;white-space:nowrap}
 .farchip input{width:18px;height:18px;accent-color:var(--accent)}
 .farchip:has(input:checked){border-color:var(--warn);background:var(--warn-soft)}
+.adchip:has(input:checked){border-color:#1877f2;background:#e7f0fe;color:#0b4fb3}
+.pill.ad{background:#e7f0fe;color:#0b4fb3}
 /* Total y botones de cobrar/guardar: siempre a la vista, aunque sea un envío con dirección (los datos de arriba se acomodan). */
 .tpay{flex:none;padding:6px 14px 12px;display:flex;flex-direction:column;gap:8px;background:var(--sunk);box-shadow:0 -6px 10px -8px rgba(0,0,0,.25)}
 .tpay .total strong{font-size:28px}
@@ -653,6 +655,7 @@ function summarize(sales, opening, cadeteFijo = null) {
   const pos = sum(ok.filter(s => s.payment === "pos"));
   return {
     count: ok.length, total: sum(ok), cash, pos,
+    adCount: ok.filter(s => s.fromAd).length, adTotal: sum(ok.filter(s => s.fromAd)),
     cashCount: ok.filter(s => s.payment === "efectivo").length,
     posCount: ok.filter(s => s.payment === "pos").length,
     pendingCount: pend.length, pendingTotal: sum(pend),
@@ -923,7 +926,7 @@ function itemsText(items) { return (items || []).map(it => `${it.qty}× ${esc(it
 function viewSell() {
   const sh = currentShift();
   // Si el ticket que se estaba editando se cobró o anuló desde otro lado, salir del modo edición.
-  if (S.editId && S.status === "ready" && !isPending(editingSale() || {})) { S.editId = null; S.cart = []; S.note = ""; S.far = false; }
+  if (S.editId && S.status === "ready" && !isPending(editingSale() || {})) { S.editId = null; S.cart = []; S.note = ""; S.far = false; S.ad = false; }
   const editing = editingSale();
   const cats = categories();
   if (S.cat && !cats.some(c => sameCat(c, S.cat))) S.cat = null;
@@ -994,6 +997,7 @@ function viewSell() {
             <label><input type="radio" name="omode" value="envio" ${S.mode === "envio" ? "checked" : ""}>Envío</label>
           </div>
           <input class="text" id="note" placeholder="Nombre del cliente" aria-label="Nombre del cliente" value="${esc(S.note)}" autocomplete="off">
+          <label class="farchip adchip" title="Marcalo si el cliente escribió desde un anuncio de Facebook o Instagram (\"Hola! Quiero pedir…\")"><input type="checkbox" id="fromad" ${S.ad ? "checked" : ""}>📣 Anuncio</label>
         </div>
         ${S.mode === "envio" ? `<div class="orow addr">
           <input class="text" id="addr" placeholder="Dirección o ubicación de WhatsApp" aria-label="Dirección o ubicación" value="${esc(S.addr)}" autocomplete="off">
@@ -1051,6 +1055,7 @@ function tilesHtml(sum, withCash) {
     <div class="tile hl"><span>Total cobrado</span><strong>${fmt(sum.total)}</strong><small>${plural(sum.count, "venta", "ventas")}${sum.count ? " · promedio " + fmt(sum.avg) : ""}</small></div>
     <div class="tile"><span>Efectivo</span><strong>${fmt(sum.cash)}</strong><small>${plural(sum.cashCount, "venta", "ventas")}</small></div>
     <div class="tile"><span>POS</span><strong>${fmt(sum.pos)}</strong><small>${plural(sum.posCount, "venta", "ventas")}</small></div>
+    ${sum.adCount ? `<div class="tile"><span>📣 Por anuncios</span><strong>${fmt(sum.adTotal)}</strong><small>${plural(sum.adCount, "venta", "ventas")} de Facebook/Instagram</small></div>` : ""}
     ${sum.pendingCount ? `<div class="tile"><span>Por cobrar</span><strong>${fmt(sum.pendingTotal)}</strong><small>${plural(sum.pendingCount, "ticket guardado", "tickets guardados")}</small></div>` : ""}
     ${withCash ? `<div class="tile"><span>Efectivo esperado en caja</span><strong>${fmt(sum.expectedCash)}</strong><small>Fondo ${fmt(sum.opening)} + efectivo</small></div>` : ""}
     ${sum.cadeteTotal != null ? `<div class="tile cadete"><span>Pagar al cadete</span><strong>${fmt(sum.cadeteTotal)}</strong><small>Fijo ${fmt(sum.cadeteBase)} + ${plural(farCount, "salida lejana", "salidas lejanas")} (${fmt(farTotal)})${sum.tipTotal ? ` + ${plural(sum.tipCount, "propina", "propinas")} con tarjeta (${fmt(sum.tipTotal)})` : ""} · aparte de las ventas</small></div>`
@@ -1513,9 +1518,9 @@ function newSale(status, payment, received) {
 }
 const cartItems = () => S.cart.map(l => ({id: l.id, name: l.name, price: l.price, qty: l.qty}));
 const cartFields = () => ({items: cartItems(), total: cartTotal(), ...orderFields(), editedAt: Date.now()});
-function resetCart() { S.cart = []; S.note = ""; S.far = false; S.farManual = false; S.editId = null; S.mode = "retiro"; S.addr = ""; S.onote = ""; }
+function resetCart() { S.ad = false; S.cart = []; S.note = ""; S.far = false; S.farManual = false; S.editId = null; S.mode = "retiro"; S.addr = ""; S.onote = ""; }
 const isFar = () => S.mode === "envio" && S.far;
-const orderFields = () => ({note: S.note.trim(), mode: S.mode, address: S.mode === "envio" ? S.addr.trim() : "", orderNote: S.onote.trim(), far: isFar(), farFee: isFar() ? farFee() : 0});
+const orderFields = () => ({note: S.note.trim(), mode: S.mode, address: S.mode === "envio" ? S.addr.trim() : "", orderNote: S.onote.trim(), far: isFar(), farFee: isFar() ? farFee() : 0, fromAd: !!S.ad});
 // Tipo de pedido, dirección y nota, para mostrar en listas y detalles.
 // Texto corto de la ubicación para listas y tickets (los enlaces largos no se muestran enteros).
 function addressShort(raw) {
@@ -1528,6 +1533,7 @@ function orderMeta(s, opts = {}) {
   const parts = [];
   if (s.mode === "envio") parts.push(`<span class="pill envio plain">Envío</span>${s.address ? ` <span class="muted">${esc(addressShort(s.address))}</span>` : ""}`);
   else if (s.mode === "retiro") parts.push(`<span class="pill off plain">Retiro</span>`);
+  if (s.fromAd) parts.push(`<span class="pill ad plain">📣 Anuncio</span>`);
   if (s.orderNote) parts.push(`<span class="onote">Nota: ${esc(s.orderNote)}</span>`);
   return parts.length ? (opts.inline ? " " : "<br>") + parts.join(" ") : "";
 }
@@ -1562,7 +1568,7 @@ function openTicket(id) {
   if (S.cart.length) { toast(S.editId ? "Guardá o salí del ticket que estás editando antes de abrir otro." : "Guardá o vaciá el pedido en pantalla antes de abrir un ticket guardado.", "bad"); return; }
   S.editId = id;
   S.cart = (s.items || []).map(it => ({...it}));
-  S.note = s.note || ""; S.far = !!s.far; S.farManual = false;
+  S.note = s.note || ""; S.far = !!s.far; S.farManual = false; S.ad = !!s.fromAd;
   S.mode = s.mode === "envio" ? "envio" : (s.far ? "envio" : "retiro"); S.addr = s.address || ""; S.onote = s.orderNote || "";
   closeModalSilently(); goSell();
   setTimeout(() => { const n = $("#note"); if (n) n.focus(); }, 0);
@@ -2231,6 +2237,7 @@ document.addEventListener("input", e => {
   if (e.target.id === "opencash") S.openCash = e.target.value;
 });
 document.addEventListener("change", e => {
+  if (e.target.id === "fromad") { S.ad = e.target.checked; }
   if (e.target.id === "far") { S.far = e.target.checked; S.farManual = true; } // lo que elegís a mano manda sobre la zona
   if (e.target.name === "omode") { S.mode = e.target.value; if (S.mode !== "envio") S.far = false; else autoFar(); render(); if (S.mode === "envio") { const a = $("#addr"); if (a) a.focus(); } }
   if (e.target.id === "histdate" && e.target.value) { S.histDate = e.target.value; S.histPinned = S.histDate !== dayKey(Date.now()); render(); }
