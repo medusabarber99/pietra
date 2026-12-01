@@ -87,6 +87,21 @@ main{height:calc(100% - 64px*var(--z));overflow:auto;padding:14px;display:grid;g
 </div>
 <div id="gone" aria-live="polite"></div>
 
+<script>
+// Modo kiosco (link con ?kiosco): para tablets con la pantalla táctil rota o con toques fantasma.
+// Ignora todo lo que venga del táctil; el mouse y el teclado siguen funcionando normal.
+(function () {
+  if (!new URLSearchParams(location.search).has("kiosco")) return;
+  const esTactil = e => e.pointerType === "touch" || e.pointerType === "pen";
+  const bloquear = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  ["pointerdown", "pointerup", "click", "auxclick", "contextmenu", "dblclick"].forEach(t =>
+    window.addEventListener(t, e => { if (esTactil(e)) bloquear(e); }, { capture: true }));
+  ["touchstart", "touchmove", "touchend"].forEach(t =>
+    window.addEventListener(t, bloquear, { capture: true, passive: false }));
+  document.documentElement.style.touchAction = "none";
+  document.documentElement.style.userSelect = "none";
+})();
+</script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
