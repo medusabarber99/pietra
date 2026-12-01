@@ -88,10 +88,17 @@ main{height:calc(100% - 64px*var(--z));overflow:auto;padding:14px;display:grid;g
 <div id="gone" aria-live="polite"></div>
 
 <script>
-// Modo kiosco (link con ?kiosco): para tablets con la pantalla táctil rota o con toques fantasma.
+// Modo kiosco: para tablets con la pantalla táctil rota o con toques fantasma.
 // Ignora todo lo que venga del táctil; el mouse y el teclado siguen funcionando normal.
+// Se activa abriendo el link con ?kiosco y el equipo lo recuerda (también instalada como app).
+// Para apagarlo en ese equipo: abrir el link con ?kiosco=0
 (function () {
-  if (!new URLSearchParams(location.search).has("kiosco")) return;
+  const q = new URLSearchParams(location.search).get("kiosco");
+  try {
+    if (q === "0") localStorage.removeItem("pietra-kiosco");
+    else if (q !== null) localStorage.setItem("pietra-kiosco", "1");
+    if (localStorage.getItem("pietra-kiosco") !== "1") return;
+  } catch (e) { if (q === null || q === "0") return; }
   const esTactil = e => e.pointerType === "touch" || e.pointerType === "pen";
   const bloquear = e => { e.preventDefault(); e.stopImmediatePropagation(); };
   ["pointerdown", "pointerup", "click", "auxclick", "contextmenu", "dblclick"].forEach(t =>
