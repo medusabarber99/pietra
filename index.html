@@ -330,6 +330,31 @@ tr.click:hover td{background:var(--sunk)}
 .datebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .datebar input{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+/* Turno: pestañas y estadísticas mensuales */
+.subtabs{display:inline-flex;justify-self:start;align-self:start;width:max-content;max-width:100%;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.subtabs button{border:0;background:none;padding:8px 14px;font-weight:600;color:var(--ink);cursor:pointer;font-size:14px}
+.subtabs button+button{border-left:1px solid var(--line)}
+.subtabs button[aria-pressed="true"]{background:var(--tab-on);color:#fff}
+.tile .up{color:var(--ok);font-weight:600}.tile .down{color:var(--bad);font-weight:600}
+.bars{display:flex;align-items:flex-end;gap:3px;height:170px;padding:16px 16px 0}
+.bars .b{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;cursor:default;border:0;background:none;padding:0;font:inherit;color:inherit}
+.bars button.b{cursor:pointer}
+.bars .b i{display:block;width:100%;max-width:34px;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}
+.bars .b.zero i{background:var(--line)}
+.bars .b.best i{background:var(--ink)}
+.bars button.b:hover i{opacity:.8}
+.barlbl{display:flex;gap:3px;padding:4px 16px 12px}
+.barlbl span{flex:1;min-width:0;text-align:center;font-size:11px;color:var(--muted);overflow:hidden}
+.hbar{display:grid;grid-template-columns:110px 1fr auto;align-items:center;gap:10px;padding:7px 16px}
+.hbar .tr{height:12px;background:var(--sunk);border-radius:6px;overflow:hidden}
+.hbar .tr i{display:block;height:100%;background:var(--accent);border-radius:6px}
+.hbar .v{font-variant-numeric:tabular-nums;font-size:14px;text-align:right;white-space:nowrap}
+.hbars{padding:8px 0}
+body.phone .hbar{grid-template-columns:84px 1fr auto}
+body.phone .bars{height:130px;gap:2px;padding:12px 10px 0}
+body.phone .barlbl{gap:2px;padding:4px 10px 10px}
+body.phone .barlbl span{font-size:9px}
+body.phone #statmonth{display:none}
 
 /* Modal */
 #modal[hidden]{display:none}
@@ -1127,10 +1152,12 @@ function viewSales() {
 // La pantalla de Turno se arma en tres partes. Las notas nunca se vuelven a crear mientras el turno sigue
 // abierto: cuando llegan datos nuevos solo se actualizan los totales y las tablas (patchShiftView).
 function viewShift() {
+  if (S.shiftTab === "mes") return `<div class="page">${shiftTabsHtml()}${viewMonthStats()}</div>`;
   const p = shiftParts();
   return `<div class="page"><div id="tz-top" class="tz">${p.top}</div>${p.notes ? `<div id="tz-notes" data-shift="${p.shiftId}">${p.notes}</div>` : ""}<div id="tz-rest" class="tz">${p.rest}</div></div>`;
 }
 function patchShiftView(main) {
+  if (S.shiftTab === "mes") return false;
   const box = main.querySelector("#tz-notes"), top = main.querySelector("#tz-top"), rest = main.querySelector("#tz-rest");
   const p = shiftParts();
   if (!box || !top || !rest || !p.shiftId || box.dataset.shift !== p.shiftId) return false;
@@ -1174,8 +1201,188 @@ function shiftParts() {
         <td>${shortDate(s.openedAt)}</td><td>${hhmm(s.openedAt)} a ${s.closedAt ? hhmm(s.closedAt) : "?"}</td>
         <td class="num">${m.count ?? 0}</td><td class="num">${fmt(m.cash)}</td><td class="num">${fmt(m.pos)}</td><td class="num">${fmt(m.cadeteTotal ?? m.farTotal)}</td><td class="num"><strong>${fmt(m.total)}</strong></td></tr>`; }).join("")}
       </tbody></table></div>` : `<p class="empty">Todavía no cerraste ningún turno.</p>`;
+  top = shiftTabsHtml() + top;
   rest += `<div class="card"><header><h3>Turnos cerrados</h3><span class="muted">Tocá uno para ver el cierre detallado</span></header>${hist}</div>`;
   return {top, notes, rest, shiftId: sh ? sh.id : ""};
+}
+
+/* ---------- Estadísticas mensuales (pestaña de Turno) ----------
+   Usan las mismas ventas que Ventas y Turno: las archivadas de cada turno cerrado (shiftSales) + las del turno abierto.
+   Cada venta cuenta en el mes en que se cobró. El pago al cadete sale del cierre de cada turno abierto en ese mes. */
+const MONTHS = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const WEEKDAYS = ["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
+const monthKey = ms => { const d = new Date(ms); return d.getFullYear() + "-" + pad(d.getMonth() + 1); };
+const monthRange = key => { const [y, m] = key.split("-").map(Number); return [new Date(y, m - 1, 1).getTime(), new Date(y, m, 1).getTime()]; };
+const monthShift = (key, delta) => { const [y, m] = key.split("-").map(Number); return monthKey(new Date(y, m - 1 + delta, 1).getTime()); };
+const monthName = key => { const [y, m] = key.split("-").map(Number); return MONTHS[m - 1] + " " + y; };
+const capFirst = t => t.charAt(0).toUpperCase() + t.slice(1);
+
+function shiftTabsHtml() {
+  const t = S.shiftTab === "mes" ? "mes" : "turno";
+  return `<div class="subtabs" role="group" aria-label="Turno o estadísticas" style="margin-bottom:12px">
+    <button data-act="shift-tab" data-t="turno" aria-pressed="${t === "turno"}">Turno</button>
+    <button data-act="shift-tab" data-t="mes" aria-pressed="${t === "mes"}">Estadísticas mensuales</button></div>`;
+}
+
+// Turnos que tocan el mes. La app escucha los últimos 120 turnos; para meses más viejos se buscan una vez.
+function shiftsForMonth(key) {
+  const [from, to] = monthRange(key);
+  const touches = sh => sh.openedAt < to && (sh.status === "open" || (sh.closedAt || Date.now()) >= from);
+  const byId = new Map();
+  S.shifts.filter(touches).forEach(sh => byId.set(sh.id, sh));
+  const oldest = S.shifts.reduce((m, sh) => Math.min(m, sh.openedAt || Infinity), Infinity);
+  let loading = false;
+  if (S.shifts.length >= 120 && from - 86400000 < oldest) {
+    S.monthShifts = S.monthShifts || {};
+    const got = S.monthShifts[key];
+    if (got) got.filter(touches).forEach(sh => { if (!byId.has(sh.id)) byId.set(sh.id, sh); });
+    else { loading = true; loadMonthShifts(key); }
+  }
+  return {shifts: [...byId.values()], loading};
+}
+async function loadMonthShifts(key) {
+  S.monthLoading = S.monthLoading || new Set();
+  if (S.monthLoading.has(key) || !S.db) return;
+  S.monthLoading.add(key);
+  const [from, to] = monthRange(key);
+  try {
+    const snap = await withTimeout(S.db.collection("shifts").where("openedAt", ">=", from - 2 * 86400000).where("openedAt", "<", to).get(), 15000);
+    S.monthShifts = {...(S.monthShifts || {}), [key]: snap.docs.map(d => ({id: d.id, ...d.data()}))};
+  } catch (e) { S.monthLoading.delete(key); return; }
+  S.monthLoading.delete(key);
+  render();
+}
+
+function monthData(key) {
+  const [from, to] = monthRange(key);
+  const {shifts, loading: loadingShifts} = shiftsForMonth(key);
+  const byId = new Map();
+  let loading = loadingShifts;
+  shifts.filter(sh => sh.status !== "open").forEach(sh => {
+    if (S.histCache[sh.id]) S.histCache[sh.id].forEach(x => byId.set(x.id, x));
+    else { loading = true; loadShiftSales(sh.id); }
+  });
+  S.sales.forEach(x => byId.set(x.id, x));
+  const sales = [...byId.values()].filter(x => { const t = saleTime(x); return t >= from && t < to; });
+  // Pago al cadete: el de cada turno abierto en este mes (los cerrados guardan su cálculo; el abierto se calcula en vivo).
+  let cadete = 0, cadeteShifts = 0;
+  shifts.filter(sh => sh.openedAt >= from && sh.openedAt < to).forEach(sh => {
+    let v = null;
+    if (sh.status === "open") v = summarize(shiftSales(sh.id), sh.openingCash, shiftCadeteBase(sh)).cadeteTotal;
+    else if (sh.summary) v = sh.summary.cadeteTotal ?? sh.summary.farTotal ?? null;
+    if (v != null) { cadete += Number(v) || 0; cadeteShifts++; }
+  });
+  const monthShifts = shifts.filter(sh => sh.openedAt >= from && sh.openedAt < to).sort((a, b) => b.openedAt - a.openedAt);
+  return {key, from, to, sales, shifts: monthShifts, loading, cadete, cadeteShifts, sum: summarize(sales, 0)};
+}
+
+function deltaHtml(cur, prev, label) {
+  if (!prev) return "";
+  const p = Math.round((cur - prev) / prev * 100);
+  return ` · <span class="${p >= 0 ? "up" : "down"}">${p >= 0 ? "▲" : "▼"} ${Math.abs(p)}%</span> ${label}`;
+}
+const hbarsHtml = (rows, max) => `<div class="hbars">${rows.map(r => `<div class="hbar"><span>${esc(r.label)}</span><span class="tr"><i style="width:${max ? Math.max(1, Math.round(r.value / max * 100)) : 0}%"></i></span><span class="v">${r.text}</span></div>`).join("")}</div>`;
+
+function viewMonthStats() {
+  const now = monthKey(Date.now());
+  if (!S.statMonth || S.statMonth > now) S.statMonth = now;
+  const key = S.statMonth;
+  const D = monthData(key);
+  const P0 = monthData(monthShift(key, -1));
+  const sum = D.sum, paid = D.sales.filter(isPaid);
+  const isNow = key === now;
+  // En el mes en curso se compara contra los mismos días del mes anterior (del 1 hasta hoy), no contra el mes entero.
+  const cutDay = new Date().getDate();
+  const P = isNow ? {...P0, sum: summarize(P0.sales.filter(s => new Date(saleTime(s)).getDate() <= cutDay), 0)} : P0;
+  const vsTxt = isNow ? `vs 1 al ${cutDay} de ${MONTHS[new Date(P0.from).getMonth()]}` : "vs mes anterior";
+
+  // Por día
+  const [y, m] = key.split("-").map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const lastDay = isNow ? new Date().getDate() : daysInMonth;
+  const perDay = Array.from({length: daysInMonth}, (_, i) => ({d: i + 1, total: 0, count: 0}));
+  paid.forEach(s => { const d = new Date(saleTime(s)).getDate(); perDay[d - 1].total += Number(s.total) || 0; perDay[d - 1].count++; });
+  const worked = perDay.filter(x => x.count);
+  const best = worked.reduce((b, x) => !b || x.total > b.total ? x : b, null);
+  const maxDay = Math.max(0, ...perDay.map(x => x.total));
+  const dayKeyOf = d => `${y}-${pad(m)}-${pad(d)}`;
+
+  // Retiro / envío
+  const env = paid.filter(s => s.mode === "envio"), ret = paid.filter(s => s.mode !== "envio");
+  const tot = arr => arr.reduce((t, s) => t + (Number(s.total) || 0), 0);
+
+  // Día de la semana (promedio por día trabajado)
+  const wd = WEEKDAYS.map((n, i) => ({n, i, total: 0, days: 0, count: 0}));
+  worked.forEach(x => { const w = new Date(y, m - 1, x.d).getDay(); wd[w].total += x.total; wd[w].days++; wd[w].count += x.count; });
+  const wdOrder = [1, 2, 3, 4, 5, 6, 0].map(i => wd[i]).filter(w => w.days);
+  const wdMax = Math.max(0, ...wdOrder.map(w => w.total / w.days));
+
+  // Hora en que entran los pedidos
+  const hours = {};
+  paid.forEach(s => { const h = new Date(s.createdAt || saleTime(s)).getHours(); hours[h] = (hours[h] || 0) + 1; });
+  const hk = Object.keys(hours).map(Number).sort((a, b) => ((a + 24 - 12) % 24) - ((b + 24 - 12) % 24)); // la noche en orden: 19, 20… 0, 1
+  const hMax = Math.max(0, ...Object.values(hours));
+
+  // Categorías (según el menú actual)
+  const catOf = it => { const p = S.menu.find(x => x.id === it.id) || S.menu.find(x => norm(x.name) === norm(it.name)); return p ? canonCat(p.category) : "Sin categoría"; };
+  const cats = {};
+  paid.forEach(s => (s.items || []).forEach(it => { const c = catOf(it); cats[c] = cats[c] || {label: c, qty: 0, total: 0}; cats[c].qty += Number(it.qty) || 0; cats[c].total += (Number(it.qty) || 0) * (Number(it.price) || 0); }));
+  const catRows = Object.values(cats).sort((a, b) => b.total - a.total);
+  const catMax = Math.max(0, ...catRows.map(c => c.total));
+
+  const farSales = paid.filter(s => s.far).length;
+  const perDayAvg = worked.length ? sum.total / worked.length : 0;
+
+  const tiles = `<div class="tiles">
+    <div class="tile hl"><span>Total vendido en el mes</span><strong>${fmt(sum.total)}</strong><small>${plural(sum.count, "venta", "ventas")}${P.loading ? "" : deltaHtml(sum.total, P.sum.total, vsTxt)}</small></div>
+    <div class="tile"><span>Ticket promedio</span><strong>${fmt(sum.avg)}</strong><small>${P.loading || !P.sum.count ? "por venta" : (isNow ? "mismos días del mes anterior " : "mes anterior ") + fmt(P.sum.avg)}</small></div>
+    <div class="tile"><span>Días trabajados</span><strong>${worked.length}</strong><small>${plural(D.shifts.length, "turno", "turnos")} · promedio ${fmt(perDayAvg)} por día</small></div>
+    <div class="tile"><span>Mejor día</span><strong>${best ? fmt(best.total) : "—"}</strong><small>${best ? capFirst(longDate(dayKeyOf(best.d))) + " · " + plural(best.count, "venta", "ventas") : "Sin ventas"}</small></div>
+    <div class="tile"><span>Efectivo</span><strong>${fmt(sum.cash)}</strong><small>${plural(sum.cashCount, "venta", "ventas")}${sum.total ? " · " + Math.round(sum.cash / sum.total * 100) + "%" : ""}</small></div>
+    <div class="tile"><span>POS</span><strong>${fmt(sum.pos)}</strong><small>${plural(sum.posCount, "venta", "ventas")}${sum.total ? " · " + Math.round(sum.pos / sum.total * 100) + "%" : ""}</small></div>
+    <div class="tile"><span>Envíos</span><strong>${fmt(tot(env))}</strong><small>${plural(env.length, "pedido", "pedidos")}${farSales ? ` · ${farSales} lejanos` : ""}</small></div>
+    <div class="tile"><span>Retiro en el local</span><strong>${fmt(tot(ret))}</strong><small>${plural(ret.length, "pedido", "pedidos")}</small></div>
+    ${sum.adCount ? `<div class="tile"><span>📣 Por anuncios</span><strong>${fmt(sum.adTotal)}</strong><small>${plural(sum.adCount, "venta", "ventas")}${sum.total ? " · " + Math.round(sum.adTotal / sum.total * 100) + "% del total" : ""}</small></div>` : ""}
+    <div class="tile cadete"><span>Pagado al cadete</span><strong>${fmt(D.cadete)}</strong><small>${plural(D.cadeteShifts, "turno", "turnos")}${sum.tipTotal ? ` · incluye ${fmt(sum.tipTotal)} de propinas` : ""} · aparte de las ventas</small></div>
+    ${sum.cancelledCount ? `<div class="tile"><span>Anuladas</span><strong>${sum.cancelledCount}</strong><small>${fmt(sum.cancelledTotal)} no cobrados</small></div>` : ""}
+  </div>`;
+
+  const chart = `<div class="card"><header><h3>Ventas por día</h3><span class="muted">${S.phone ? "Tocá" : "Hacé clic en"} un día para ver sus ventas</span></header>
+    <div class="bars" role="img" aria-label="Ventas por día de ${esc(monthName(key))}">${perDay.map(x => {
+      const h = maxDay ? Math.max(1, Math.round(x.total / maxDay * 100)) : 0;
+      const title = `${x.d}/${m}: ${fmt(x.total)} · ${plural(x.count, "venta", "ventas")}`;
+      return x.count ? `<button class="b ${best && best.d === x.d ? "best" : ""}" data-act="stat-day" data-k="${dayKeyOf(x.d)}" title="${title}" aria-label="${title}"><i style="height:${h}%"></i></button>`
+        : `<span class="b zero" title="${title}"><i style="height:${x.d <= lastDay ? 1 : 0}%"></i></span>`;
+    }).join("")}</div>
+    <div class="barlbl" aria-hidden="true">${perDay.map(x => `<span>${x.d % (S.phone ? 5 : 2) === 1 || x.d === 1 ? x.d : ""}</span>`).join("")}</div></div>`;
+
+  const wdCard = `<div class="card"><header><h3>Por día de la semana</h3><span class="muted">Promedio por día trabajado</span></header>
+    ${wdOrder.length ? hbarsHtml(wdOrder.map(w => ({label: w.n, value: w.total / w.days, text: `${fmt(w.total / w.days)} <span class="muted">· ${w.days} d</span>`})), wdMax) : `<p class="empty">Sin ventas.</p>`}</div>`;
+  const hourCard = `<div class="card"><header><h3>Pedidos por hora</h3><span class="muted">Cuándo entran los pedidos</span></header>
+    ${hk.length ? hbarsHtml(hk.map(h => ({label: `${pad(h)} a ${pad((h + 1) % 24)} h`, value: hours[h], text: plural(hours[h], "pedido", "pedidos")})), hMax) : `<p class="empty">Sin ventas.</p>`}</div>`;
+  const catCard = `<div class="card"><header><h3>Por categoría</h3></header>
+    ${catRows.length ? hbarsHtml(catRows.map(c => ({label: c.label, value: c.total, text: `${fmt(c.total)} <span class="muted">· ${qfmt(c.qty)} u.</span>`})), catMax) : `<p class="empty">Sin ventas.</p>`}</div>`;
+
+  const shiftsTable = D.shifts.length ? `<div class="tablewrap"><table><thead><tr><th>Fecha</th><th>Horario</th><th class="num">Ventas</th><th class="num">Total</th></tr></thead><tbody>
+    ${D.shifts.map(s => { const mm = s.status === "open" ? summarize(shiftSales(s.id), s.openingCash) : (s.summary || {}); return `<tr ${s.status === "open" ? "" : `class="click" data-act="shift-detail" data-id="${s.id}" tabindex="0"`}>
+      <td>${shortDate(s.openedAt)}</td><td>${hhmm(s.openedAt)} a ${s.status === "open" ? "ahora" : s.closedAt ? hhmm(s.closedAt) : "?"}</td><td class="num">${mm.count ?? 0}</td><td class="num"><strong>${fmt(mm.total)}</strong></td></tr>`; }).join("")}
+    </tbody></table></div>` : `<p class="empty">No hubo turnos este mes.</p>`;
+
+  return `<div class="page-head"><h2>${capFirst(monthName(key))}</h2>${isNow ? `<span class="pill ok">Mes en curso</span>` : ""}<span class="spacer"></span>
+      <div class="datebar">
+        <button class="btn sm" data-act="stat-month" data-d="-1" aria-label="Mes anterior">‹ Anterior</button>
+        <input type="month" id="statmonth" value="${key}" max="${now}" aria-label="Elegir mes">
+        <button class="btn sm" data-act="stat-month" data-d="1" ${isNow ? "disabled" : ""} aria-label="Mes siguiente">Siguiente ›</button>
+        ${isNow ? "" : `<button class="btn sm ghost" data-act="stat-month" data-d="0">Este mes</button>`}
+      </div></div>
+    ${D.loading ? `<p class="muted" style="margin:0">Cargando los turnos del mes…</p>` : ""}
+    ${tiles}
+    ${chart}
+    <div class="two">${wdCard}${hourCard}</div>
+    <div class="two">
+      <div class="card"><header><h3>Productos más vendidos</h3><span class="muted">${plural(sum.products.length, "producto", "productos")}</span></header>${productsTable(sum.products)}</div>
+      <div>${catCard}<div class="card" style="margin-top:18px"><header><h3>Turnos del mes</h3><span class="muted">Tocá uno para ver el cierre</span></header>${shiftsTable}</div></div>
+    </div>`;
 }
 
 function invStatus(i) {
@@ -2191,6 +2398,9 @@ const A = {
   charge: el => openCharge(el.dataset.id),
   "open-shift": openShift,
   "close-shift": closeShiftDialog,
+  "shift-tab": el => { S.shiftTab = el.dataset.t; $("#main").scrollTop = 0; render(); },
+  "stat-month": el => { const d = Number(el.dataset.d); S.statMonth = d ? monthShift(S.statMonth || monthKey(Date.now()), d) : monthKey(Date.now()); render(); },
+  "stat-day": el => { S.histDate = el.dataset.k; S.histPinned = S.histDate !== dayKey(Date.now()); S.view = "ventas"; try { history.replaceState(null, "", "#ventas"); } catch (e) {} $("#main").scrollTop = 0; render(); },
   "shift-detail": el => { const s = S.shifts.find(x => x.id === el.dataset.id); if (s) showShiftDetail(s); },
   "cancel-sale": el => openCancel(el.dataset.id),
   day: el => { S.histDate = shiftKey(S.histDate, Number(el.dataset.d)); S.histPinned = S.histDate !== dayKey(Date.now()); render(); },
@@ -2240,6 +2450,7 @@ document.addEventListener("change", e => {
   if (e.target.id === "fromad") { S.ad = e.target.checked; }
   if (e.target.id === "far") { S.far = e.target.checked; S.farManual = true; } // lo que elegís a mano manda sobre la zona
   if (e.target.name === "omode") { S.mode = e.target.value; if (S.mode !== "envio") S.far = false; else autoFar(); render(); if (S.mode === "envio") { const a = $("#addr"); if (a) a.focus(); } }
+  if (e.target.id === "statmonth" && e.target.value) { S.statMonth = e.target.value; render(); }
   if (e.target.id === "histdate" && e.target.value) { S.histDate = e.target.value; S.histPinned = S.histDate !== dayKey(Date.now()); render(); }
 });
 window.addEventListener("hashchange", () => { const v = location.hash.replace("#", ""); if (viewsHere().some(x => x[0] === v) && v !== S.view) { leaveConfig(); S.view = v; render(); } });
