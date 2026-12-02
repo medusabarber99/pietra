@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pietra · Estadísticas</title>
+<meta name="theme-color" content="#141311">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* App aparte de Pietra: solo LEE las ventas de Firebase (no escribe nada). Oscura, pensada para la PC. */
+:root{
+  --bg:#141311; --surface:#1F1D1A; --sunk:#191816; --ink:#F3F1EC; --muted:#A8A39A; --line:#34312C;
+  --a:#EE8A3A; --a-soft:#3A2616; --b:#5B9BF0; --b-soft:#17263B; --up:#5DBB77; --down:#F06A5B;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif; --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none !important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+h1,h2,h3{font-family:var(--display);margin:0;font-weight:800;letter-spacing:-.01em}
+:focus-visible{outline:3px solid var(--b);outline-offset:2px}
+.btn{border:1px solid var(--line);background:var(--surface);padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:600;min-height:40px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:#4A463F}
+.btn.primary{background:var(--a);border-color:var(--a);color:#1E1208}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.4;cursor:default}
+.muted{color:var(--muted)}
+.up{color:var(--up)}.down{color:var(--down)}
+
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:18px;padding:10px max(3vw,16px);background:rgba(20,19,17,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px}
+.brand svg{width:30px;height:30px}
+.brand h1{font-size:20px}.brand small{color:var(--muted);font-weight:500;font-family:var(--body);font-size:14px}
+.tabs{display:flex;gap:4px;background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:3px}
+.tabs button{border:0;background:transparent;padding:7px 16px;border-radius:9px;cursor:pointer;font-weight:600;color:var(--muted);min-height:36px}
+.tabs button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 2px 6px rgba(0,0,0,.35)}
+.sp{flex:1}
+.sync{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--up);flex:none}
+.dot.busy{background:var(--a);animation:pulse 1s infinite alternate}.dot.off{background:var(--down)}
+@keyframes pulse{to{opacity:.3}}
+
+main{max-width:1280px;margin:0 auto;padding:22px max(3vw,16px) 60px;display:flex;flex-direction:column;gap:18px}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar h2{font-size:clamp(24px,2.6vw,34px);line-height:1.05;margin-right:6px}
+.nav{display:flex;gap:6px;align-items:center}
+.nav input,.nav select,.field input,.field select{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-height:40px}
+.pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--a-soft);color:var(--a);white-space:nowrap}
+
+.tiles{display:grid;grid-template-columns:2fr repeat(3,minmax(0,1fr));gap:14px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:4px}
+.tile span{color:var(--muted);font-size:13px;font-weight:600}
+.tile strong{font:800 clamp(24px,2.4vw,30px)/1.1 var(--display);white-space:nowrap}
+.tile.hl{background:linear-gradient(160deg,#2A1D12,#1F1D1A 70%);border-color:#4A3220}
+.tile.hl strong{font-size:clamp(34px,4vw,50px);color:var(--a)}
+.tile small{color:var(--muted);font-size:13px}
+.tile small b{font-weight:700}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.card>header{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.card h3{font-size:18px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:18px;align-items:start}
+
+/* Gráfico de barras en HTML: cada columna es un botón */
+.chart{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px}
+.yax{position:relative;height:260px;font-size:12px;color:var(--muted)}
+.yax span{position:absolute;right:0;transform:translateY(50%);white-space:nowrap}
+.plot{position:relative;height:260px;border-bottom:1px solid var(--line)}
+.grid{position:absolute;left:0;right:0;border-top:1px dashed #2C2A26}
+.cols{position:absolute;inset:0;display:flex;gap:3px;align-items:flex-end}
+.col{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px;border:0;background:transparent;padding:0;cursor:default;border-radius:6px 6px 0 0}
+.col.click{cursor:pointer}
+.col:hover,.col.sel{background:rgba(255,255,255,.04)}
+.col i{display:block;flex:1;max-width:46px;background:var(--a);border-radius:5px 5px 0 0;min-height:0;transition:height .35s ease}
+.col i.b{background:var(--b)}
+.col i.best{background:#FFB26B}
+.col i.now{background:repeating-linear-gradient(135deg,var(--a) 0 6px,#C46E28 6px 12px)}
+.xax{grid-column:2;display:flex;gap:3px;font-size:12px;color:var(--muted)}
+.xax span{flex:1;text-align:center;white-space:nowrap;overflow:hidden}
+.readout{min-height:22px;font-size:14px;margin-top:10px;color:var(--muted)}
+.readout b{color:var(--ink)}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid #2A2824}
+.num{text-align:right;white-space:nowrap}
+.rank{color:var(--muted);width:28px}
+.share{width:28%}
+.share div{height:8px;border-radius:4px;background:var(--sunk);overflow:hidden}
+.share div i{display:block;height:100%;background:var(--a);border-radius:4px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 11px;cursor:pointer;font-size:13px;font-weight:600;color:var(--muted)}
+.seg button.on{background:var(--sunk);color:var(--ink)}
+.more{margin-top:10px}
+
+/* Proyección y meta */
+.proj strong.big{font:800 clamp(28px,3vw,38px)/1.1 var(--display)}
+.meter{position:relative;height:18px;background:var(--sunk);border-radius:9px;margin:16px 0 6px;overflow:visible}
+.meter .done{position:absolute;inset:0 auto 0 0;background:var(--a);border-radius:9px}
+.meter .proj{position:absolute;inset:0 auto 0 0;background:repeating-linear-gradient(135deg,rgba(238,138,58,.35) 0 6px,rgba(238,138,58,.15) 6px 12px);border-radius:9px}
+.meter .goal{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink);border-radius:2px}
+.mlabels{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.goalrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.goalrow input{width:150px;background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-height:40px}
+.facts{display:grid;gap:8px;margin-top:12px;font-size:14px}
+.facts div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #2A2824;padding-top:8px}
+
+/* Comparar */
+.pickers{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:14px;align-items:stretch}
+.pick{border-radius:16px;padding:14px 16px;border:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;gap:8px}
+.pick.A{border-color:#5A3A20;background:linear-gradient(160deg,#2A1D12,var(--surface) 70%)}
+.pick.B{border-color:#24395A;background:linear-gradient(160deg,#16233A,var(--surface) 70%)}
+.pick .who{font-weight:700;font-size:13px}.pick.A .who{color:var(--a)}.pick.B .who{color:var(--b)}
+.pick h3{font-size:20px}
+.pick strong{font:800 clamp(28px,3vw,40px)/1.05 var(--display)}
+.pick.A strong{color:var(--a)}.pick.B strong{color:var(--b)}
+.vs{display:grid;place-items:center;color:var(--muted);font:800 18px var(--display)}
+.presets{display:flex;gap:6px;flex-wrap:wrap}
+.verdict{font:600 clamp(18px,1.8vw,22px)/1.3 var(--display);padding:4px 2px}
+.verdict .A{color:var(--a)}.verdict .B{color:var(--b)}
+td.win{font-weight:700}
+td.A.win{color:var(--a)}td.B.win{color:var(--b)}
+
+.empty{color:var(--muted);padding:20px 0;text-align:center}
+#login{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:16px}
+#login form{width:min(380px,100%);background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:26px;display:flex;flex-direction:column;gap:14px}
+.field{display:flex;flex-direction:column;gap:5px;font-size:14px;color:var(--muted)}
+.field input{color:var(--ink);font-size:16px}
+.err{color:var(--down);font-size:14px;margin:0}
+
+@media (max-width:980px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.tile.hl{grid-column:1/-1}.two{grid-template-columns:1fr}}
+@media (max-width:560px){.tiles{grid-template-columns:1fr}}
+@media (max-width:640px){.pickers{grid-template-columns:1fr}.vs{display:none}.yax,.plot{height:200px}.chart{grid-template-columns:40px minmax(0,1fr)}.share{display:none}}
+@media (prefers-reduced-motion:reduce){.col i{transition:none}.dot.busy{animation:none}}
+</style>
+</head>
+<body>
+<div id="login" hidden></div>
+<header class="top" id="top" hidden>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2A1D12"/><rect x="6" y="17" width="5" height="9" rx="1.5" fill="#C46E28"/><rect x="13.5" y="11" width="5" height="15" rx="1.5" fill="#EE8A3A"/><rect x="21" y="6" width="5" height="20" rx="1.5" fill="#FFB26B"/></svg>
+    <h1>Estadísticas <small>Pietra</small></h1></div>
+  <nav class="tabs" aria-label="Secciones"><button data-tab="resumen">Resumen</button><button data-tab="comparar">Comparar</button></nav>
+  <span class="sp"></span>
+  <span class="sync" id="sync"></span>
+  <button class="btn ghost" id="logout">Cerrar sesión</button>
+</header>
+<main id="main" hidden></main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+"use strict";
+{
+// Mismo proyecto de Firebase que la caja. Esta app SOLO LEE: turnos (shifts), ventas archivadas (shiftSales),
+// ventas del turno abierto (sales), menú y categorías. No escribe nada en Firebase.
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyA7ofd40-fT6KZDB_G-sPvcmKK3nrqpuYo",
+  authDomain: "pizzeria-pietra.firebaseapp.com",
+  projectId: "pizzeria-pietra",
+  storageBucket: "pizzeria-pietra.firebasestorage.app",
+  messagingSenderId: "751027640499",
+  appId: "1:751027640499:web:c3159d6caeed1da73178c6"
+};
+// La pizzería abre de 19 a 01: una venta hecha antes de las 06:00 cuenta en la jornada del día anterior.
+const BD_H = 6, DAY = 86400000;
+const MONTHS = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const MON3 = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const WD = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const WD3 = ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"];
+const TYPES = [["day","Día"],["week","Semana"],["month","Mes"],["year","Año"]];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad = n => String(n).padStart(2, "0");
+const fmt = n => "$ " + Math.round(Number(n) || 0).toLocaleString("es-UY");
+const qfmt = n => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("es-UY");
+const plural = (n, a, b) => `${n.toLocaleString("es-UY")} ${n === 1 ? a : b}`;
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const norm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
+const store = {get(k, d) { try { const v = localStorage.getItem("pstats-" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("pstats-" + k, JSON.stringify(v)); } catch (e) {} }};
+
+/* ---------- Períodos ---------- */
+const dStart = (y, m, d) => new Date(y, m, d, BD_H).getTime();
+const bday = t => { const x = new Date(t - BD_H * 3600000); return {y: x.getFullYear(), m: x.getMonth(), d: x.getDate()}; };
+const todayP = type => norm2(Object.assign({type}, bday(Date.now())));
+// Normaliza el ancla del período: semana → lunes, mes → día 1, año → 1 de enero.
+function norm2(p) {
+  const x = new Date(p.y, p.m, p.d || 1);
+  let y = x.getFullYear(), m = x.getMonth(), d = x.getDate();
+  if (p.type === "week") { const wd = (x.getDay() + 6) % 7; const s = new Date(y, m, d - wd); y = s.getFullYear(); m = s.getMonth(); d = s.getDate(); }
+  if (p.type === "month") d = 1;
+  if (p.type === "year") { m = 0; d = 1; }
+  return {type: p.type, y, m, d};
+}
+function range(p) {
+  if (p.type === "day") return [dStart(p.y, p.m, p.d), dStart(p.y, p.m, p.d + 1)];
+  if (p.type === "week") return [dStart(p.y, p.m, p.d), dStart(p.y, p.m, p.d + 7)];
+  if (p.type === "month") return [dStart(p.y, p.m, 1), dStart(p.y, p.m + 1, 1)];
+  return [dStart(p.y, 0, 1), dStart(p.y + 1, 0, 1)];
+}
+function shiftP(p, n) {
+  if (p.type === "day") return norm2({...p, d: p.d + n});
+  if (p.type === "week") return norm2({...p, d: p.d + 7 * n});
+  if (p.type === "month") return norm2({...p, m: p.m + n});
+  return norm2({...p, y: p.y + n});
+}
+const sameP = (a, b) => a.type === b.type && a.y === b.y && a.m === b.m && a.d === b.d;
+const isCurrent = p => { const [f, t] = range(p); const n = Date.now(); return n >= f && n < t; };
+const isFuture = p => range(p)[0] > Date.now();
+function label(p, short) {
+  if (p.type === "day") { const x = new Date(p.y, p.m, p.d); return short ? `${cap(WD[x.getDay()]).slice(0, 3)} ${p.d}/${p.m + 1}/${String(p.y).slice(2)}` : `${cap(WD[x.getDay()])} ${p.d} de ${MONTHS[p.m]}${p.y !== new Date().getFullYear() ? " de " + p.y : ""}`; }
+  if (p.type === "week") { const e = new Date(p.y, p.m, p.d + 6); return short ? `Sem. ${p.d}/${p.m + 1}–${e.getDate()}/${e.getMonth() + 1}` : `Semana del ${p.d}${e.getMonth() !== p.m ? " de " + MON3[p.m] : ""} al ${e.getDate()} de ${MON3[e.getMonth()]}${e.getFullYear() !== new Date().getFullYear() ? " " + e.getFullYear() : ""}`; }
+  if (p.type === "month") return short ? `${cap(MON3[p.m])} ${p.y}` : `${cap(MONTHS[p.m])} ${p.y}`;
+  return String(p.y);
+}
+// Casilleros del gráfico de cada tipo de período.
+function buckets(p) {
+  if (p.type === "day") return Array.from({length: 24}, (_, i) => ({i, lbl: pad((i + BD_H) % 24), long: `${pad((i + BD_H) % 24)} a ${pad((i + BD_H + 1) % 24)} h`}));
+  if (p.type === "week") return WD3.map((w, i) => { const x = new Date(p.y, p.m, p.d + i); return {i, lbl: `${w} ${x.getDate()}`, long: `${cap(WD[x.getDay()])} ${x.getDate()}/${x.getMonth() + 1}`, child: {type: "day", y: x.getFullYear(), m: x.getMonth(), d: x.getDate()}}; });
+  if (p.type === "month") { const n = new Date(p.y, p.m + 1, 0).getDate(); return Array.from({length: n}, (_, i) => { const x = new Date(p.y, p.m, i + 1); return {i, lbl: String(i + 1), long: `${cap(WD[x.getDay()])} ${i + 1}/${p.m + 1}`, child: {type: "day", y: p.y, m: p.m, d: i + 1}, wd: x.getDay()}; }); }
+  return MON3.map((mm, i) => ({i, lbl: cap(mm), long: `${cap(MONTHS[i])} ${p.y}`, child: {type: "month", y: p.y, m: i, d: 1}}));
+}
+// Casilleros sin fecha, para comparar dos períodos distintos (hora, día de la semana, día del mes, mes).
+function genericBuckets(type, n) {
+  if (type === "day") return buckets({type: "day"});
+  if (type === "week") return WD3.map((w, i) => ({i, lbl: w, long: cap(WD[(i + 1) % 7])}));
+  if (type === "month") return Array.from({length: n}, (_, i) => ({i, lbl: String(i + 1), long: `Día ${i + 1}`}));
+  return MON3.map((m, i) => ({i, lbl: cap(m), long: cap(MONTHS[i])}));
+}
+function bucketOf(p, t) {
+  if (p.type === "day") return (new Date(t).getHours() - BD_H + 24) % 24;
+  const b = bday(t);
+  if (p.type === "week") return Math.round((new Date(b.y, b.m, b.d) - new Date(p.y, p.m, p.d)) / DAY);
+  if (p.type === "month") return b.d - 1;
+  return b.m;
+}
+// Período anterior para comparar: el día se compara con el mismo día de la semana anterior.
+const prevP = p => p.type === "day" ? shiftP(p, -7) : shiftP(p, -1);
+const prevTxt = p => p.type === "day" ? `vs el ${WD[new Date(p.y, p.m, p.d).getDay()]} anterior` : p.type === "week" ? "vs semana anterior" : p.type === "month" ? `vs ${MONTHS[(p.m + 11) % 12]}` : `vs ${p.y - 1}`;
+
+/* ---------- Estado ---------- */
+const S = {
+  tab: "resumen", res: todayP("month"), prodMode: "prod", prodSort: "qty", showAll: false,
+  cmp: {type: "day", a: null, b: null}, sel: null,
+  shifts: [], live: [], arch: new Map(), menu: [], cats: [], loaded: {shifts: false, sales: false},
+  queue: [], active: 0, pending: new Set(), failed: new Set(), offline: false, lastData: 0
+};
+const loadedAll = () => S.loaded.shifts && S.loaded.sales && !S.queue.length && !S.active;
+
+firebase.initializeApp(FIREBASE_CONFIG);
+const AUTH = firebase.auth(), FS = firebase.firestore();
+try { FS.enablePersistence({synchronizeTabs: true}).catch(() => {}); } catch (e) {}
+
+let unsubs = [];
+AUTH.onAuthStateChanged(u => {
+  unsubs.forEach(f => f()); unsubs = [];
+  if (!u) { showLogin(); return; }
+  $("#login").hidden = true; $("#top").hidden = false; $("#main").hidden = false;
+  start();
+});
+$("#logout").onclick = () => AUTH.signOut().then(() => location.reload());
+
+function showLogin() {
+  $("#top").hidden = true; $("#main").hidden = true;
+  const box = $("#login"); box.hidden = false;
+  box.innerHTML = `<form id="lf"><h2>Estadísticas · Pietra</h2><p class="muted" style="margin:0">Entrá con la cuenta del dueño (la misma de la caja). Esta app solo mira, no cambia nada.</p>
+    <label class="field">Correo<input id="le" type="email" autocomplete="username" required></label>
+    <label class="field">Contraseña<input id="lp" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="lerr" hidden></p><button class="btn primary" id="lb" style="justify-content:center">Entrar</button></form>`;
+  $("#lf").onsubmit = async e => {
+    e.preventDefault(); const b = $("#lb"); b.disabled = true; b.textContent = "Entrando…";
+    try { await AUTH.signInWithEmailAndPassword($("#le").value.trim(), $("#lp").value); }
+    catch (x) { const c = x && x.code; $("#lerr").textContent = c === "auth/network-request-failed" ? "No hay conexión a internet." : c === "auth/too-many-requests" ? "Demasiados intentos. Esperá unos minutos." : "Correo o contraseña incorrectos."; $("#lerr").hidden = false; b.disabled = false; b.textContent = "Entrar"; }
+  };
+}
+
+function onErr(err) {
+  S.denied = err && err.code === "permission-denied";
+  S.offline = !S.denied; schedule();
+}
+function start() {
+  render();
+  unsubs.push(FS.collection("shifts").onSnapshot({includeMetadataChanges: true}, snap => {
+    S.shifts = snap.docs.map(d => Object.assign({id: d.id}, d.data())).sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0));
+    S.loaded.shifts = true; S.offline = snap.metadata.fromCache; S.lastData = Date.now();
+    // Las ventas de los turnos cerrados se cargan del más nuevo al más viejo.
+    S.shifts.filter(sh => sh.status !== "open").forEach(sh => want(sh));
+    schedule();
+  }, onErr));
+  unsubs.push(FS.collection("sales").onSnapshot(snap => {
+    S.live = snap.docs.map(d => Object.assign({id: d.id}, d.data())); S.loaded.sales = true; S.lastData = Date.now(); dirty = true; schedule();
+  }, onErr));
+  unsubs.push(FS.collection("menu").onSnapshot(snap => { S.menu = snap.docs.map(d => Object.assign({id: d.id}, d.data())); schedule(); }, () => {}));
+  unsubs.push(FS.doc("config/settings").onSnapshot(snap => { S.cats = (snap.exists && snap.data().categories) || []; schedule(); }, () => {}));
+}
+// Ventas archivadas de un turno cerrado: no cambian, así que primero se buscan en el equipo (sin gastar lecturas).
+function want(sh) {
+  if (S.arch.has(sh.id) || S.pending.has(sh.id) || S.failed.has(sh.id)) return;
+  S.pending.add(sh.id); S.queue.push(sh); pump();
+}
+function pump() {
+  while (S.active < 6 && S.queue.length) {
+    const sh = S.queue.shift(); S.active++;
+    loadOne(sh).finally(() => { S.active--; S.pending.delete(sh.id); dirty = true; schedule(); pump(); });
+  }
+}
+async function loadOne(sh) {
+  const ref = FS.doc("shiftSales/" + sh.id);
+  const recent = Date.now() - (sh.closedAt || 0) < 3 * DAY;
+  let snap = null;
+  if (!recent) { try { snap = await ref.get({source: "cache"}); if (!snap.exists) snap = null; } catch (e) { snap = null; } }
+  if (!snap) { try { snap = await ref.get(); } catch (e) { S.failed.add(sh.id); setTimeout(() => { S.failed.delete(sh.id); want(sh); }, 60000); return; } }
+  S.arch.set(sh.id, snap.exists ? (snap.data().sales || []) : []);
+}
+
+/* ---------- Ventas unificadas ---------- */
+let dirty = true, ALL = [];
+function allSales() {
+  if (!dirty) return ALL;
+  const byId = new Map();
+  S.arch.forEach(list => list.forEach(x => byId.set(x.id, x)));
+  S.live.forEach(x => byId.set(x.id, x)); // lo que está en vivo gana sobre lo archivado
+  ALL = [...byId.values()].map(s => ({s, t: s.paidAt || s.createdAt || 0})).filter(x => x.t).sort((a, b) => a.t - b.t);
+  dirty = false; return ALL;
+}
+function inRange(f, t) {
+  const A = allSales(); let lo = 0, hi = A.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (A[m].t < f) lo = m + 1; else hi = m; }
+  const out = []; for (let i = lo; i < A.length && A[i].t < t; i++) out.push(A[i]); return out;
+}
+const isPaid = s => s.status !== "pending" && !s.cancelled;
+function catOf(it) {
+  const p = S.menu.find(x => x.id === it.id) || S.menu.find(x => norm(x.name) === norm(it.name));
+  const c = p ? p.category : "";
+  if (!c) return "Sin categoría";
+  return S.cats.find(x => norm(x) === norm(c)) || c.trim();
+}
+// Números de un período (cortado en `until` si hace falta, para comparar partes iguales).
+function stats(p, until) {
+  const [f, t0] = range(p); const t = until ? Math.min(t0, until) : t0;
+  const rows = inRange(f, t), bk = buckets(p);
+  const per = bk.map(() => ({total: 0, count: 0}));
+  const st = {p, total: 0, count: 0, cash: 0, pos: 0, cashN: 0, posN: 0, env: 0, envN: 0, ret: 0, retN: 0, canc: 0, prods: {}, cats: {}, per};
+  rows.forEach(({s, t}) => {
+    if (s.cancelled) { st.canc++; return; }
+    if (!isPaid(s)) return;
+    const v = Number(s.total) || 0, bi = bucketOf(p, t);
+    st.total += v; st.count++;
+    if (per[bi]) { per[bi].total += v; per[bi].count++; }
+    if (s.payment === "pos") { st.pos += v; st.posN++; } else { st.cash += v; st.cashN++; }
+    if (s.mode === "envio") { st.env += v; st.envN++; } else { st.ret += v; st.retN++; }
+    (s.items || []).forEach(it => {
+      const q = Number(it.qty) || 0, imp = q * (Number(it.price) || 0), k = norm(it.name);
+      const pr = st.prods[k] = st.prods[k] || {name: String(it.name || "").trim(), qty: 0, total: 0}; pr.qty += q; pr.total += imp;
+      const c = catOf(it), ck = norm(c); const ca = st.cats[ck] = st.cats[ck] || {name: c, qty: 0, total: 0}; ca.qty += q; ca.total += imp;
+    });
+  });
+  st.avg = st.count ? st.total / st.count : 0;
+  return st;
+}
+const firstSale = () => { const A = allSales(); return A.length ? A[0].t : Date.now(); };
+
+/* ---------- Dibujo ---------- */
+let raf = 0;
+function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
+function render() {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
+  renderSync();
+  const main = $("#main");
+  const a = document.activeElement, keep = a && a.id && main.contains(a) ? a.id : null;
+  if (keep && a.tagName === "INPUT" && a.type !== "button") return; // no redibujar mientras se escribe
+  if (S.denied) { main.innerHTML = `<div class="card empty"><h3>Esta cuenta no puede ver las ventas</h3><p>Entrá con la cuenta del dueño de Pietra.</p></div>`; return; }
+  main.innerHTML = S.tab === "resumen" ? viewResumen() : viewComparar();
+  if (keep) { const el = document.getElementById(keep); if (el) el.focus(); }
+}
+function renderSync() {
+  const total = S.shifts.filter(sh => sh.status !== "open").length, done = S.arch.size;
+  let html;
+  if (S.offline && !S.loaded.sales) html = `<span class="dot off"></span>Sin conexión`;
+  else if (!loadedAll()) html = `<span class="dot busy"></span>Cargando historial${total ? `: ${Math.min(done, total)} de ${total} turnos` : "…"}`;
+  else html = `<span class="dot"></span>${plural(total, "turno", "turnos")} · al día ${new Date(S.lastData).toLocaleTimeString("es-UY", {hour: "2-digit", minute: "2-digit"})}`;
+  const el = $("#sync"); if (el.innerHTML !== html) el.innerHTML = html;
+}
+function delta(cur, prev) {
+  if (!prev) return cur ? `<span class="muted">sin datos para comparar</span>` : "";
+  const pc = Math.round((cur - prev) / prev * 100);
+  return `<b class="${pc >= 0 ? "up" : "down"}">${pc >= 0 ? "▲" : "▼"} ${Math.abs(pc)}%</b>`;
+}
+const niceMax = v => { if (v <= 0) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))); const n = v / e; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * e; };
+const short$ = v => v >= 1e6 ? "$" + (v / 1e6).toLocaleString("es-UY", {maximumFractionDigits: 1}) + "M" : v >= 1000 ? "$" + (v / 1000).toLocaleString("es-UY", {maximumFractionDigits: 1}) + "k" : "$" + Math.round(v);
+
+// series: [{st, cls}] — una (resumen) o dos (comparar) series con los mismos casilleros.
+function chartHtml(p, series, opts = {}) {
+  const n = Math.max(...series.map(x => x.st.per.length));
+  let bk = opts.generic ? genericBuckets(p.type, n) : buckets(p);
+  let idx = bk.map(b => b.i);
+  if (p.type === "day") { // solo las horas con movimiento (mínimo 18 a 02)
+    const used = idx.filter(i => series.some(x => x.st.per[i] && x.st.per[i].count));
+    const lo = Math.min(12, ...used), hi = Math.max(19, ...used);
+    idx = idx.filter(i => i >= lo && i <= hi);
+  }
+  const max = niceMax(Math.max(0, ...series.flatMap(x => idx.map(i => (x.st.per[i] || {}).total || 0))));
+  const best = series.length === 1 ? idx.reduce((b, i) => (series[0].st.per[i].total > ((series[0].st.per[b] || {}).total || 0) ? i : b), idx[0]) : -1;
+  const nowB = series.length === 1 && isCurrent(p) && p.type !== "day" ? bucketOf(p, Date.now()) : -1;
+  const ticks = [0, .25, .5, .75, 1];
+  const every = idx.length > 24 ? 2 : 1;
+  return `<div class="chart">
+    <div class="yax">${ticks.map(k => `<span style="bottom:${k * 100}%">${short$(max * k)}</span>`).join("")}</div>
+    <div class="plot">${ticks.slice(1).map(k => `<div class="grid" style="bottom:${k * 100}%"></div>`).join("")}
+      <div class="cols">${idx.map(i => {
+        const b = bk[i] || {}; const click = opts.drill && b.child && !isFuture(b.child);
+        const tip = series.map(x => { const v = x.st.per[i] || {total: 0, count: 0}; return `${x.name ? x.name + ": " : ""}${fmt(v.total)} · ${plural(v.count, "venta", "ventas")}`; }).join(" | ");
+        return `<button class="col ${click ? "click" : ""}" ${click ? `data-act="drill" data-i="${i}"` : 'tabindex="-1"'} data-read="${esc((b.long || "") + ": " + tip)}" aria-label="${esc((b.long || "") + ": " + tip)}">${series.map(x => {
+          const v = (x.st.per[i] || {}).total || 0; const h = max ? v / max * 100 : 0;
+          return `<i class="${x.cls || ""} ${i === best && v ? "best" : ""} ${i === nowB ? "now" : ""}" style="height:${h}%"></i>`; }).join("")}</button>`;
+      }).join("")}</div></div>
+    <div class="xax">${idx.map((i, k) => `<span>${k % every === 0 || p.type !== "month" ? esc((bk[i] || {}).lbl || "") : ""}</span>`).join("")}</div>
+  </div><div class="readout" id="readout">${opts.hint || ""}</div>`;
+}
+
+function prodTable(st, limit) {
+  const src = S.prodMode === "cat" ? st.cats : st.prods;
+  const rows = Object.values(src).sort((a, b) => S.prodSort === "qty" ? b.qty - a.qty || b.total - a.total : b.total - a.total || b.qty - a.qty);
+  if (!rows.length) return `<p class="empty">Sin ventas en este período.</p>`;
+  const max = Math.max(...rows.map(r => S.prodSort === "qty" ? r.qty : r.total));
+  const shown = S.showAll ? rows : rows.slice(0, limit);
+  return `<table><thead><tr><th class="rank">#</th><th>${S.prodMode === "cat" ? "Categoría" : "Producto"}</th><th class="share"></th><th class="num">Cantidad</th><th class="num">Importe</th><th class="num">% ventas</th></tr></thead><tbody>
+    ${shown.map((r, k) => { const v = S.prodSort === "qty" ? r.qty : r.total; return `<tr><td class="rank">${k + 1}</td><td>${esc(r.name)}</td><td class="share"><div><i style="width:${max ? v / max * 100 : 0}%"></i></div></td><td class="num">${qfmt(r.qty)}</td><td class="num">${fmt(r.total)}</td><td class="num muted">${st.total ? Math.round(r.total / st.total * 100) : 0}%</td></tr>`; }).join("")}
+  </tbody></table>${rows.length > limit ? `<button class="btn ghost more" data-act="all">${S.showAll ? "Ver menos" : `Ver los ${rows.length}`}</button>` : ""}`;
+}
+const prodControls = () => `<span class="sp"></span>
+  <span class="seg"><button data-act="pm" data-v="prod" class="${S.prodMode === "prod" ? "on" : ""}">Productos</button><button data-act="pm" data-v="cat" class="${S.prodMode === "cat" ? "on" : ""}">Categorías</button></span>
+  <span class="seg"><button data-act="ps" data-v="qty" class="${S.prodSort === "qty" ? "on" : ""}">Por cantidad</button><button data-act="ps" data-v="total" class="${S.prodSort === "total" ? "on" : ""}">Por importe</button></span>`;
+
+function periodInput(p, id) {
+  if (p.type === "year") {
+    const y0 = new Date(firstSale()).getFullYear(), y1 = new Date().getFullYear();
+    const ys = []; for (let y = y1; y >= Math.min(y0, p.y); y--) ys.push(y);
+    return `<select id="${id}" aria-label="Elegir año">${ys.map(y => `<option ${y === p.y ? "selected" : ""}>${y}</option>`).join("")}</select>`;
+  }
+  const t = bday(Date.now()), today = `${t.y}-${pad(t.m + 1)}-${pad(t.d)}`;
+  if (p.type === "month") return `<input type="month" id="${id}" value="${p.y}-${pad(p.m + 1)}" max="${today.slice(0, 7)}" aria-label="Elegir mes">`;
+  return `<input type="date" id="${id}" value="${p.y}-${pad(p.m + 1)}-${pad(p.d)}" max="${today}" aria-label="Elegir ${p.type === "week" ? "un día de la semana" : "día"}">`;
+}
+function readInput(type, val) {
+  if (!val) return null;
+  if (type === "year") return norm2({type, y: Number(val), m: 0, d: 1});
+  const [y, m, d] = val.split("-").map(Number);
+  return norm2({type, y, m: m - 1, d: d || 1});
+}
+const typeSeg = (cur, act) => `<span class="seg">${TYPES.map(([k, l]) => `<button data-act="${act}" data-v="${k}" class="${cur === k ? "on" : ""}">${l}</button>`).join("")}</span>`;
+
+/* ---------- Resumen ---------- */
+function viewResumen() {
+  const p = S.res, cur = isCurrent(p);
+  const st = stats(p);
+  const pp = prevP(p), cut = cur ? range(pp)[0] + (Date.now() - range(p)[0]) : null;
+  const ps = stats(pp, cut);
+  const unit = {day: "hora", week: "día", month: "día", year: "mes"}[p.type];
+  const bk = buckets(p);
+  const bestI = st.per.reduce((b, x, i) => x.total > (st.per[b] || {total: 0}).total ? i : b, 0);
+  const best = st.per[bestI] && st.per[bestI].total ? st.per[bestI] : null;
+  const worked = st.per.filter(x => x.count).length;
+  const loading = !loadedAll() ? `<span class="pill">Cargando historial…</span>` : "";
+  const head = `<div class="bar">
+    ${typeSeg(p.type, "rtype")}
+    <div class="nav"><button class="btn" data-act="rnav" data-d="-1" aria-label="Anterior">‹</button>${periodInput(p, "rpick")}<button class="btn" data-act="rnav" data-d="1" ${cur ? "disabled" : ""} aria-label="Siguiente">›</button>${cur ? "" : `<button class="btn ghost" data-act="rnow">Hoy</button>`}</div>
+    <span class="sp"></span><button class="btn" data-act="tocmp">Comparar con el anterior</button></div>
+    <div class="bar"><h2>${esc(label(p))}</h2>${cur ? `<span class="pill">En curso</span>` : ""}${loading}</div>`;
+  const tiles = `<div class="tiles">
+    <div class="tile hl"><span>Total vendido</span><strong>${fmt(st.total)}</strong><small>${delta(st.total, ps.total)} ${ps.total ? `${prevTxt(p)}${cur ? " (hasta la misma hora)" : ""} · ${fmt(ps.total)}` : ""}</small></div>
+    <div class="tile"><span>Ventas</span><strong>${st.count.toLocaleString("es-UY")}</strong><small>${delta(st.count, ps.count)}${st.canc ? ` · ${st.canc} anuladas` : ""}</small></div>
+    <div class="tile"><span>Ticket promedio</span><strong>${fmt(st.avg)}</strong><small>${delta(st.avg, ps.avg)} · antes ${fmt(ps.avg)}</small></div>
+    <div class="tile"><span>${p.type === "day" ? "Hora pico" : p.type === "year" ? "Mejor mes" : "Mejor día"}</span><strong>${best ? fmt(best.total) : "—"}</strong><small>${best ? esc(bk[bestI].long) + " · " + plural(best.count, "venta", "ventas") : "Sin ventas"}${p.type !== "day" && worked ? ` · promedio ${fmt(st.total / worked)} por ${unit} con ventas` : ""}</small></div>
+  </div>`;
+  const hint = p.type === "day" ? "Pasá el mouse por una barra para ver el detalle." : `Pasá el mouse por una barra para ver el detalle · clic para abrir ese ${p.type === "year" ? "mes" : "día"}.`;
+  const chart = `<div class="card"><header><h3>Ventas por ${unit}</h3><span class="muted">${p.type === "day" ? "según la hora en que se cobró" : "la jornada va de 06:00 a 06:00 (lo de después de medianoche cuenta en la noche anterior)"}</span></header>${chartHtml(p, [{st}], {drill: true, hint})}</div>`;
+  const prodCard = `<div class="card"><header><h3>Lo más vendido</h3>${prodControls()}</header>${prodTable(st, 12)}</div>`;
+  const proj = (p.type === "month" || p.type === "year") ? projCard(p, st) : mixCard(st);
+  return head + tiles + chart + `<div class="two">${proj}${prodCard}</div>`;
+}
+function mixCard(st) {
+  const row = (l, v, n) => `<div><span>${l}</span><span>${fmt(v)} <span class="muted">· ${plural(n, "venta", "ventas")}${st.total ? " · " + Math.round(v / st.total * 100) + "%" : ""}</span></span></div>`;
+  return `<div class="card"><header><h3>Cómo se vendió</h3></header><div class="facts">
+    ${row("Efectivo", st.cash, st.cashN)}${row("POS", st.pos, st.posN)}
+    ${row("Envíos", st.env, st.envN)}${row("Retiro en el local", st.ret, st.retN)}</div></div>`;
+}
+
+// Proyección: promedio de las jornadas ya terminadas × las que faltan; la de hoy cuenta lo que ya vendió (o el promedio, si es más).
+function projCard(p, st) {
+  const cur = isCurrent(p), key = "goal-" + p.type, goal = Number(store.get(key, 0)) || 0;
+  const [f, t] = range(p);
+  let projection = null, avg = 0, left = 0, todayV = 0;
+  if (cur) {
+    const tb = bday(Date.now()), todayStart = dStart(tb.y, tb.m, tb.d);
+    const done = Math.round((todayStart - f) / DAY); left = Math.round((t - todayStart) / DAY); // incluye hoy
+    todayV = inRange(todayStart, Date.now() + 1).filter(x => isPaid(x.s)).reduce((a, x) => a + (Number(x.s.total) || 0), 0);
+    const doneV = st.total - todayV;
+    if (done > 0) { avg = doneV / done; projection = doneV + Math.max(todayV, avg) + avg * (left - 1); }
+  }
+  const scale = Math.max(goal, projection || 0, st.total) * 1.05 || 1;
+  const pc = v => Math.min(100, v / scale * 100);
+  const word = p.type === "month" ? "el mes" : "el año";
+  let body;
+  if (!cur) {
+    body = `<p class="muted" style="margin:0">${goal ? (st.total >= goal ? `<b class="up">Meta cumplida</b>: se vendió ${fmt(st.total - goal)} más que la meta.` : `<b class="down">No llegó a la meta</b>: faltaron ${fmt(goal - st.total)} (${Math.round(st.total / goal * 100)}%).`) : "Período terminado."}</p>`;
+  } else if (projection == null) {
+    body = `<p class="muted" style="margin:0">La proyección aparece cuando haya al menos una jornada terminada en ${word}.</p>`;
+  } else {
+    const need = goal > st.total ? (goal - st.total) / left : 0;
+    body = `<div style="display:flex;flex-direction:column;gap:2px"><span class="muted" style="font-size:13px;font-weight:600">Al ritmo actual cerrarías ${word} en</span><strong class="big">${fmt(projection)}</strong></div>
+      <div class="facts"><div><span>Promedio por jornada</span><b>${fmt(avg)}</b></div><div><span>Jornadas que quedan (con hoy)</span><b>${left}</b></div>
+      ${goal ? `<div><span>${projection >= goal ? "Con este ritmo" : "Para llegar a la meta"}</span><b class="${projection >= goal ? "up" : "down"}">${projection >= goal ? `pasás la meta por ${fmt(projection - goal)}` : `${fmt(need)} por jornada`}</b></div>` : ""}</div>`;
+  }
+  return `<div class="card proj"><header><h3>Proyección y meta</h3><span class="muted">${p.type === "month" ? "meta mensual" : "meta anual"}</span></header>
+    ${body}
+    <div class="meter" role="img" aria-label="Vendido ${fmt(st.total)}${goal ? ", meta " + fmt(goal) : ""}">
+      ${projection != null ? `<div class="proj" style="width:${pc(projection)}%"></div>` : ""}<div class="done" style="width:${pc(st.total)}%"></div>${goal ? `<div class="goal" style="left:calc(${pc(goal)}% - 1px)"></div>` : ""}</div>
+    <div class="mlabels"><span>Vendido ${fmt(st.total)}${goal ? ` · ${Math.round(st.total / goal * 100)}% de la meta` : ""}</span>${goal ? `<span>Meta ${fmt(goal)}</span>` : ""}</div>
+    <form class="goalrow" data-form="goal"><label class="muted" for="goalin">Meta ${p.type === "month" ? "por mes" : "por año"}</label><input id="goalin" type="number" min="0" step="1000" inputmode="numeric" value="${goal || ""}" placeholder="Ej: 600000"><button class="btn">Guardar</button>${goal ? `<button type="button" class="btn ghost" data-act="nogoal">Quitar</button>` : ""}</form>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">La meta se guarda solo en este equipo.</p></div>`;
+}
+
+/* ---------- Comparar ---------- */
+function cmpDefaults(type) {
+  const a = todayP(type);
+  S.cmp = {type, a, b: prevP(a), full: false};
+}
+function viewComparar() {
+  if (!S.cmp.a) cmpDefaults(S.cmp.type);
+  const {type, a, b} = S.cmp;
+  // Si uno de los dos está en curso, el otro se corta en el mismo punto (salvo que se pida verlo completo).
+  const curA = isCurrent(a), curB = isCurrent(b), partial = curA !== curB && !S.cmp.full;
+  const cutOf = (other, cur) => range(other)[0] + (Date.now() - range(cur)[0]);
+  const A = stats(a, partial && curB ? cutOf(a, b) : null), B = stats(b, partial && curA ? cutOf(b, a) : null);
+  const partTxt = curA === curB ? "" : `<div class="card" style="padding:10px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="muted">${esc(label(curA ? a : b))} está en curso: ${S.cmp.full ? `${esc(label(curA ? b : a))} se muestra completo.` : `${esc(label(curA ? b : a))} se cuenta solo hasta el mismo punto, para comparar parejo.`}</span><button class="btn ghost" data-act="full">${S.cmp.full ? "Comparar parejo" : "Ver " + esc(label(curA ? b : a)) + " completo"}</button></div>`;
+  const pick = (who, p, st) => `<div class="pick ${who}"><span class="who">${who === "A" ? "Período A" : "Período B"}</span>
+    <div class="nav"><button class="btn" data-act="cnav" data-w="${who}" data-d="-1" aria-label="Anterior">‹</button>${periodInput(p, "c" + who)}<button class="btn" data-act="cnav" data-w="${who}" data-d="1" ${isCurrent(p) ? "disabled" : ""} aria-label="Siguiente">›</button></div>
+    <h3>${esc(label(p))}${isCurrent(p) ? ` <span class="pill">En curso</span>` : ""}</h3><strong>${fmt(st.total)}</strong>
+    <span class="muted">${plural(st.count, "venta", "ventas")} · ticket ${fmt(st.avg)}${partial && !isCurrent(p) ? " · hasta el mismo punto" : ""}</span></div>`;
+  const presets = {
+    day: [["Hoy vs mismo día semana pasada", 0, -7], ["Ayer vs anteayer", -1, -2]],
+    week: [["Esta semana vs la pasada", 0, -1], ["Esta semana vs hace 4 semanas", 0, -4]],
+    month: [["Este mes vs el pasado", 0, -1], ["Este mes vs mismo mes del año pasado", 0, -12], ["Mes pasado vs el anterior", -1, -2]],
+    year: [["Este año vs el pasado", 0, -1]]
+  }[type];
+  const diff = A.total - B.total;
+  const verdict = !A.count && !B.count ? `<span class="muted">No hay ventas en ninguno de los dos.</span>`
+    : diff === 0 ? "Vendieron exactamente lo mismo."
+    : verdictTxt(diff > 0 ? ["A", a, A] : ["B", b, B], diff > 0 ? ["B", b, B] : ["A", a, A]);
+  const ln = (l, va, vb, f = fmt, higherBetter = true) => {
+    const w = va === vb ? "" : (va > vb) === higherBetter ? "A" : "B";
+    const d = vb ? Math.round((va - vb) / vb * 100) : null;
+    return `<tr><td>${l}</td><td class="num A ${w === "A" ? "win" : ""}">${f(va)}</td><td class="num B ${w === "B" ? "win" : ""}">${f(vb)}</td><td class="num ${(va >= vb) === higherBetter ? "up" : "down"}">${va === vb ? "=" : (va > vb ? "+" : "−") + f(Math.abs(va - vb))}${d != null && va !== vb ? ` <span class="muted">(${d > 0 ? "+" : "−"}${Math.abs(d)}%)</span>` : ""}</td></tr>`;
+  };
+  const cnt = n => n.toLocaleString("es-UY");
+  const table = `<table><thead><tr><th></th><th class="num" style="color:var(--a)">A</th><th class="num" style="color:var(--b)">B</th><th class="num">A − B</th></tr></thead><tbody>
+    ${ln("Total vendido", A.total, B.total)}${ln("Ventas", A.count, B.count, cnt)}${ln("Ticket promedio", A.avg, B.avg)}
+    ${ln("Efectivo", A.cash, B.cash)}${ln("POS", A.pos, B.pos)}${ln("Ventas con POS", A.posN, B.posN, cnt)}
+    ${ln("Envíos", A.env, B.env)}${ln("Pedidos con envío", A.envN, B.envN, cnt)}${ln("Retiro en el local", A.ret, B.ret)}${ln("Anuladas", A.canc, B.canc, cnt, false)}
+  </tbody></table>`;
+  const unit = {day: "hora", week: "día de la semana", month: "día del mes", year: "mes"}[type];
+  const chart = `<div class="card"><header><h3>Por ${unit}</h3><span class="sp"></span><span class="legend"><span><i style="background:var(--a)"></i>A · ${esc(label(a, true))}</span><span><i style="background:var(--b)"></i>B · ${esc(label(b, true))}</span></span></header>
+    ${chartHtml(a, [{st: A, name: "A"}, {st: B, cls: "b", name: "B"}], {generic: true, hint: "Pasá el mouse por las barras para ver los dos valores."})}</div>`;
+  // Productos: unión de los dos períodos
+  const src = S.prodMode === "cat" ? "cats" : "prods";
+  const keys = new Set([...Object.keys(A[src]), ...Object.keys(B[src])]);
+  const by = S.prodSort === "qty" ? "qty" : "total", f2 = by === "qty" ? qfmt : fmt;
+  const rows = [...keys].map(k => ({name: (A[src][k] || B[src][k]).name, a: (A[src][k] || {})[by] || 0, b: (B[src][k] || {})[by] || 0}))
+    .sort((x, y) => (y.a + y.b) - (x.a + x.b));
+  const shown = S.showAll ? rows : rows.slice(0, 15);
+  const prod = `<div class="card"><header><h3>Productos: A vs B</h3>${prodControls()}</header>${rows.length ? `<table><thead><tr><th>${S.prodMode === "cat" ? "Categoría" : "Producto"}</th><th class="num" style="color:var(--a)">A</th><th class="num" style="color:var(--b)">B</th><th class="num">A − B</th></tr></thead><tbody>
+    ${shown.map(r => `<tr><td>${esc(r.name)}</td><td class="num A ${r.a > r.b ? "win" : ""}">${f2(r.a)}</td><td class="num B ${r.b > r.a ? "win" : ""}">${f2(r.b)}</td><td class="num ${r.a >= r.b ? "up" : "down"}">${r.a === r.b ? "=" : (r.a > r.b ? "+" : "−") + f2(Math.abs(r.a - r.b))}</td></tr>`).join("")}
+    </tbody></table>${rows.length > 15 ? `<button class="btn ghost more" data-act="all">${S.showAll ? "Ver menos" : `Ver los ${rows.length}`}</button>` : ""}` : `<p class="empty">Sin ventas en ninguno de los dos.</p>`}</div>`;
+  return `<div class="bar">${typeSeg(type, "ctype")}<span class="presets">${presets.map(([l, x, y], i) => `<button class="btn ghost" data-act="preset" data-i="${i}">${l}</button>`).join("")}</span>${!loadedAll() ? `<span class="pill">Cargando historial…</span>` : ""}</div>
+    <div class="pickers">${pick("A", a, A)}<div class="vs">vs</div>${pick("B", b, B)}</div>${partTxt}
+    <div class="card"><p class="verdict" style="margin:0">${verdict}</p></div>
+    <div class="two"><div class="card"><header><h3>Cara a cara</h3></header>${table}</div>${chart}</div>
+    ${prod}`;
+}
+
+function verdictTxt([wk, wp, ws], [lk, lp, ls]) {
+  const pc = ls.total ? ` (${Math.round((ws.total - ls.total) / ls.total * 100)}% más)` : "";
+  return `<span class="${wk}">${esc(label(wp))}</span> vendió <b>${fmt(ws.total - ls.total)}</b> más que <span class="${lk}">${esc(label(lp))}</span>${pc}.`;
+}
+
+/* ---------- Eventos ---------- */
+document.addEventListener("click", e => {
+  const tab = e.target.closest("[data-tab]");
+  if (tab) { S.tab = tab.dataset.tab; S.showAll = false; render(); window.scrollTo(0, 0); return; }
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const act = el.dataset.act, v = el.dataset.v;
+  if (act === "rtype") S.res = isCurrent(S.res) ? todayP(v) : norm2({...S.res, type: v});
+  else if (act === "rnav") { const n = shiftP(S.res, Number(el.dataset.d)); if (!isFuture(n)) S.res = n; }
+  else if (act === "rnow") S.res = todayP(S.res.type);
+  else if (act === "drill") { const b = buckets(S.res)[Number(el.dataset.i)]; if (b && b.child) { S.res = norm2(b.child); window.scrollTo({top: 0, behavior: "smooth"}); } }
+  else if (act === "tocmp") { S.cmp = {type: S.res.type, a: S.res, b: prevP(S.res), full: false}; S.tab = "comparar"; S.showAll = false; window.scrollTo(0, 0); }
+  else if (act === "pm") S.prodMode = v;
+  else if (act === "ps") S.prodSort = v;
+  else if (act === "all") S.showAll = !S.showAll;
+  else if (act === "ctype") cmpDefaults(v);
+  else if (act === "cnav") { const w = el.dataset.w.toLowerCase(); const n = shiftP(S.cmp[w], Number(el.dataset.d)); if (!isFuture(n)) S.cmp[w] = n; }
+  else if (act === "preset") {
+    const t = S.cmp.type, ps = {day: [[0, -7], [-1, -2]], week: [[0, -1], [0, -4]], month: [[0, -1], [0, -12], [-1, -2]], year: [[0, -1]]}[t][Number(el.dataset.i)];
+    const now = todayP(t); S.cmp.a = shiftP(now, ps[0]); S.cmp.b = shiftP(now, ps[1]);
+  }
+  else if (act === "full") S.cmp.full = !S.cmp.full;
+  else if (act === "nogoal") { store.set("goal-" + S.res.type, 0); }
+  else return;
+  render();
+});
+document.addEventListener("change", e => {
+  const id = e.target.id;
+  if (id === "rpick") { const p = readInput(S.res.type, e.target.value); if (p && !isFuture(p)) S.res = p; e.target.blur(); render(); }
+  if (id === "cA" || id === "cB") { const p = readInput(S.cmp.type, e.target.value); if (p && !isFuture(p)) S.cmp[id === "cA" ? "a" : "b"] = p; e.target.blur(); render(); }
+});
+document.addEventListener("submit", e => {
+  if (e.target.dataset.form !== "goal") return;
+  e.preventDefault();
+  const v = Math.max(0, Math.round(Number($("#goalin").value) || 0));
+  store.set("goal-" + S.res.type, v); $("#goalin").blur(); render();
+});
+document.addEventListener("focusout", e => { if (e.target.closest && e.target.closest("#main") && e.target.tagName === "INPUT") setTimeout(schedule, 0); });
+document.addEventListener("mouseover", e => {
+  const c = e.target.closest("[data-read]"); const r = $("#readout"); if (!c || !r) return;
+  const [head, ...rest] = c.dataset.read.split(": ");
+  r.innerHTML = `<b>${esc(head)}</b> · ${esc(rest.join(": "))}`;
+});
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (S.tab === "resumen" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    const n = shiftP(S.res, e.key === "ArrowLeft" ? -1 : 1); if (!isFuture(n)) { S.res = n; render(); }
+  }
+});
+// Cada minuto se redibuja (el período "en curso" cambia con la hora).
+setInterval(schedule, 60000);
+}
+</script>
+</body>
+</html>
