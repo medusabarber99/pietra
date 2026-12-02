@@ -483,7 +483,7 @@ function viewResumen() {
   const tiles = `<div class="tiles">
     <div class="tile hl"><span>Total vendido</span><strong>${fmt(st.total)}</strong><small>${delta(st.total, ps.total)} ${ps.total ? `${prevTxt(p)}${cur ? " (hasta la misma hora)" : ""} · ${fmt(ps.total)}` : ""}</small></div>
     <div class="tile"><span>Ventas</span><strong>${st.count.toLocaleString("es-UY")}</strong><small>${delta(st.count, ps.count)}${st.canc ? ` · ${st.canc} anuladas` : ""}</small></div>
-    <div class="tile"><span>Ticket promedio</span><strong>${fmt(st.avg)}</strong><small>${delta(st.avg, ps.avg)} · antes ${fmt(ps.avg)}</small></div>
+    <div class="tile"><span>Ticket promedio</span><strong>${fmt(st.avg)}</strong><small>${delta(st.avg, ps.avg)}${ps.count ? ` · antes ${fmt(ps.avg)}` : ""}</small></div>
     <div class="tile"><span>${p.type === "day" ? "Hora pico" : p.type === "year" ? "Mejor mes" : "Mejor día"}</span><strong>${best ? fmt(best.total) : "—"}</strong><small>${best ? esc(bk[bestI].long) + " · " + plural(best.count, "venta", "ventas") : "Sin ventas"}${p.type !== "day" && worked ? ` · promedio ${fmt(st.total / worked)} por ${unit} con ventas` : ""}</small></div>
   </div>`;
   const hint = p.type === "day" ? "Pasá el mouse por una barra para ver el detalle." : `Pasá el mouse por una barra para ver el detalle · clic para abrir ese ${p.type === "year" ? "mes" : "día"}.`;
