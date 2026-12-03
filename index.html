@@ -1753,8 +1753,11 @@ async function holdTicket(btn) {
   let ok, msg;
   if (ed) {
     msg = `Ticket #${ed.num} actualizado · ${fmt(cartTotal())}`;
-    ok = queue("update", "sales/" + ed.id, cartFields(), `Ticket #${ed.num} editado`);
-    syncDelivery({...ed, ...cartFields()}); syncKitchen({...ed, ...cartFields()});
+    const fields = cartFields();
+    ok = queue("update", "sales/" + ed.id, fields, `Ticket #${ed.num} editado`);
+    syncDelivery({...ed, ...fields}); syncKitchen({...ed, ...fields});
+    // Al guardar los cambios también se imprime la copia del pedido, con la marca "actualizado".
+    if (ok) printCopy({...ed, ...fields}, "pending", {manual: true});
   } else {
     const sale = newSale("pending"), id = newId("sales");
     msg = `Ticket #${sale.num}${sale.note ? " de " + sale.note : ""} guardado · ${fmt(sale.total)} por cobrar`;
@@ -1764,7 +1767,7 @@ async function holdTicket(btn) {
   }
   S.busy = false;
   if (!ok) { if (btn) btn.disabled = false; return; }
-  resetCart(); render(); toast(msg + (!ed && !S.printer && !S.phone ? " · sin impresora conectada" : ""));
+  resetCart(); render(); toast(msg + (!S.printer && !S.phone ? " · sin impresora conectada" : ""));
 }
 
 // Reabrir un ticket guardado en el panel del pedido para editarlo.
