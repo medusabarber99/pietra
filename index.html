@@ -543,6 +543,7 @@ body.phone .toast{text-align:center}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="ubicacion.js"></script>
+<script src="iconos.js"></script>
 <script>
 "use strict";
 /* ---------- Utilidades ---------- */
@@ -622,6 +623,9 @@ const lowStock = () => S.inv.filter(i => (Number(i.stock) || 0) <= (Number(i.min
 // Nombre de categoría limpio (sin espacios de más) y clave para comparar sin mayúsculas, tildes ni espacios.
 const cleanCat = c => String(c || "").replace(/\s+/g, " ").trim();
 const catKey = c => cleanCat(c).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+// Imagen del botón: la foto cargada en el producto o, si no tiene, el ícono de iconos.js que corresponde a su nombre.
+const iconFor = name => { const I = window.ICONOS || {}, k = catKey(name || ""); return Object.prototype.hasOwnProperty.call(I, k) ? I[k] : ""; };
+const prodImg = m => m.img || iconFor(m.name);
 const sameCat = (a, b) => catKey(a || "Otros") === catKey(b || "Otros");
 // Todas las categorías conocidas: las guardadas en la configuración (en su orden) y las que usan los productos.
 function allCategories() {
@@ -956,10 +960,10 @@ function viewSell() {
   const cats = categories();
   if (S.cat && !cats.some(c => sameCat(c, S.cat))) S.cat = null;
   const inCart = {}; S.cart.forEach(l => inCart[l.id] = l.qty);
-  const prodBtn = m => `<button class="prod ${inCart[m.id] ? "in" : ""} ${m.img ? "has-img" : ""}" data-act="add" data-id="${m.id}" ${sh ? "" : "disabled"}>
+  const prodBtn = m => `<button class="prod ${inCart[m.id] ? "in" : ""} ${prodImg(m) ? "has-img" : ""}" data-act="add" data-id="${m.id}" ${sh ? "" : "disabled"}>
       ${inCart[m.id] ? `<span class="q">${inCart[m.id]}</span>` : ""}
-      ${m.img ? `<img class="img" src="${esc(m.img)}" alt="">` : ""}
-      <span class="${m.img ? "txt" : ""}" style="${m.img ? "" : "display:contents"}"><span class="n">${esc(m.name)}</span><span class="p">${fmt(m.price)}</span></span>
+      ${prodImg(m) ? `<img class="img" src="${esc(prodImg(m))}" alt="">` : ""}
+      <span class="${prodImg(m) ? "txt" : ""}" style="${prodImg(m) ? "" : "display:contents"}"><span class="n">${esc(m.name)}</span><span class="p">${fmt(m.price)}</span></span>
     </button>`;
   const active = S.menu.filter(m => m.active !== false);
   const pendN = pendingTickets().length;
@@ -1423,13 +1427,13 @@ function viewMenu() {
       <button class="btn primary" data-act="prod-edit">+ Nuevo producto</button></div>
     ${cats.length && S.phone ? cats.map(c => `<div class="card"><header><h3>${esc(c)}</h3></header><div class="mlist">
       ${S.menu.filter(m => sameCat(m.category, c)).sort(byName).map(m => `<div class="mrow" data-act="prod-edit" data-id="${m.id}" role="button" tabindex="0"><div class="mr-prod">
-        ${m.img ? `<img class="thumb" src="${esc(m.img)}" alt="">` : ""}
+        ${prodImg(m) ? `<img class="thumb" src="${esc(prodImg(m))}" alt="">` : ""}
         <div class="nm"><strong>${esc(m.name)}</strong>${m.active === false ? `<br><span class="pill off plain">No disponible</span>` : ""}</div>
         <span class="amt">${fmt(m.price)}</span></div></div>`).join("")}
       </div></div>`).join("")
     : cats.length ? cats.map(c => `<div class="card"><header><h3>${esc(c)}</h3></header><div class="tablewrap"><table><thead><tr><th>Producto</th><th class="num">Precio</th><th></th></tr></thead><tbody>
       ${S.menu.filter(m => sameCat(m.category, c)).sort(byName).map(m => `<tr class="click" data-act="prod-edit" data-id="${m.id}" tabindex="0">
-        <td>${m.img ? `<img class="thumb" src="${esc(m.img)}" alt="">` : ""}<strong>${esc(m.name)}</strong>${m.active === false ? ` <span class="pill off plain">No disponible</span>` : ""}</td>
+        <td>${prodImg(m) ? `<img class="thumb" src="${esc(prodImg(m))}" alt="">` : ""}<strong>${esc(m.name)}</strong>${m.active === false ? ` <span class="pill off plain">No disponible</span>` : ""}</td>
         <td class="num"><strong>${fmt(m.price)}</strong></td><td class="num"><span class="btn sm ghost">Editar</span></td></tr>`).join("")}
       </tbody></table></div></div>`).join("") : `<div class="card"><p class="empty">Todavía no cargaste productos.</p></div>`}
   </div>`;
@@ -2273,7 +2277,7 @@ function openProdEdit(id) {
   const p = id ? S.menu.find(m => m.id === id) : {name: "", category: S.cat || "", price: "", active: true, img: ""};
   const NEW = "__nueva__";
   if (!p) return;
-  let img = p.img || "";
+  let img = prodImg(p);
   let catList = allCategories();
   const current = p.category ? canonCat(p.category) : "";
   if (current && !catList.some(c => sameCat(c, current))) catList.push(current);
