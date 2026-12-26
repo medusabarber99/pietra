@@ -292,6 +292,12 @@ kbd{font:600 11px/1 var(--body);border:1px solid currentColor;border-radius:4px;
 .farchip input{width:18px;height:18px;accent-color:var(--accent)}
 .farchip:has(input:checked){border-color:var(--warn);background:var(--warn-soft)}
 .adchip:has(input:checked){border-color:#1877f2;background:#e7f0fe;color:#0b4fb3}
+.discchip{min-height:38px;align-self:center}
+.total .discchip{color:var(--ink);margin-right:auto}
+.total:has(.discchip){gap:10px}
+.discchip:has(input:checked){border-color:var(--ok);background:var(--ok-soft);color:var(--ok)}
+.total .discchip:has(input:checked){color:var(--ok)}
+.discline{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);font-weight:500}
 .pill.ad{background:#e7f0fe;color:#0b4fb3}
 /* Total y botones de cobrar/guardar: siempre a la vista, aunque sea un envío con dirección (los datos de arriba se acomodan). */
 .tpay{flex:none;padding:6px 14px 12px;display:flex;flex-direction:column;gap:8px;background:var(--sunk);box-shadow:0 -6px 10px -8px rgba(0,0,0,.25)}
@@ -617,7 +623,13 @@ const pendingTickets = () => { const sh = currentShift(); return sh ? shiftSales
 const nextNum = sh => shiftSales(sh.id).reduce((m, s) => Math.max(m, Number(s.num) || 0), 0) + 1;
 const editingSale = () => S.editId ? S.sales.find(s => s.id === S.editId) : null;
 const norm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-const cartTotal = () => S.cart.reduce((t, l) => t + l.price * l.qty, 0);
+// Descuento para ciertos clientes: S.disc guarda el porcentaje del pedido en pantalla (0 = sin descuento). Se redondea a pesos enteros.
+const DISC_PCT = 15;
+const cartSubtotal = () => S.cart.reduce((t, l) => t + l.price * l.qty, 0);
+const cartDiscount = () => S.disc ? Math.round(cartSubtotal() * S.disc / 100) : 0;
+const cartTotal = () => cartSubtotal() - cartDiscount();
+// Parte del precio de lista que se cobró de verdad: reparte el descuento entre los productos en los resúmenes.
+const discFactor = s => { const d = Number(s.discount) || 0, sub = (Number(s.total) || 0) + d; return d > 0 && sub > 0 ? Number(s.total) / sub : 1; };
 const lowStock = () => S.inv.filter(i => (Number(i.stock) || 0) <= (Number(i.min) || 0));
 
 // Nombre de categoría limpio (sin espacios de más) y clave para comparar sin mayúsculas, tildes ni espacios.
@@ -675,11 +687,11 @@ function summarize(sales, opening, cadeteFijo = null) {
   const far = Object.values(farGroups).map(fee => ({farFee: fee}));
   const sum = arr => arr.reduce((t, s) => t + (Number(s.total) || 0), 0);
   const prod = {};
-  ok.forEach(s => (s.items || []).forEach(it => {
+  ok.forEach(s => { const f = discFactor(s); (s.items || []).forEach(it => {
     const k = it.name;
     prod[k] = prod[k] || {name: it.name, qty: 0, total: 0};
-    prod[k].qty += it.qty; prod[k].total += it.qty * it.price;
-  }));
+    prod[k].qty += it.qty; prod[k].total += it.qty * it.price * f;
+  }); });
   const cash = sum(ok.filter(s => s.payment === "efectivo"));
   const pos = sum(ok.filter(s => s.payment === "pos"));
   return {
@@ -955,7 +967,7 @@ function itemsText(items) { return (items || []).map(it => `${it.qty}× ${esc(it
 function viewSell() {
   const sh = currentShift();
   // Si el ticket que se estaba editando se cobró o anuló desde otro lado, salir del modo edición.
-  if (S.editId && S.status === "ready" && !isPending(editingSale() || {})) { S.editId = null; S.cart = []; S.note = ""; S.far = false; S.ad = false; }
+  if (S.editId && S.status === "ready" && !isPending(editingSale() || {})) { S.editId = null; S.cart = []; S.note = ""; S.far = false; S.ad = false; S.disc = 0; }
   const editing = editingSale();
   const cats = categories();
   if (S.cat && !cats.some(c => sameCat(c, S.cat))) S.cat = null;
@@ -1036,7 +1048,8 @@ function viewSell() {
         <input class="text" id="onote" placeholder="Nota: sin cebolla, bien cocida…" aria-label="Nota del pedido" value="${esc(S.onote)}" autocomplete="off">
       </div>
       <div class="tpay">
-        <div class="total"><span>Total</span><strong>${fmt(total)}</strong></div>
+        <div class="total"><label class="farchip discchip" title="Aplica el ${S.disc || DISC_PCT}% de descuento a todo el pedido"><input type="checkbox" id="disc" ${S.disc ? "checked" : ""}>${S.disc || DISC_PCT}% descuento</label><span>Total</span><strong>${fmt(total)}</strong></div>
+        ${S.disc && S.cart.length ? `<div class="discline"><span>Subtotal ${fmt(cartSubtotal())}</span><span>Descuento −${fmt(cartDiscount())}</span></div>` : ""}
         ${actions}
       </div>
     </aside></div>`;
@@ -1330,7 +1343,7 @@ function viewMonthStats() {
   // Categorías (según el menú actual)
   const catOf = it => { const p = S.menu.find(x => x.id === it.id) || S.menu.find(x => norm(x.name) === norm(it.name)); return p ? canonCat(p.category) : "Sin categoría"; };
   const cats = {};
-  paid.forEach(s => (s.items || []).forEach(it => { const c = catOf(it); cats[c] = cats[c] || {label: c, qty: 0, total: 0}; cats[c].qty += Number(it.qty) || 0; cats[c].total += (Number(it.qty) || 0) * (Number(it.price) || 0); }));
+  paid.forEach(s => (s.items || []).forEach(it => { const c = catOf(it); cats[c] = cats[c] || {label: c, qty: 0, total: 0}; cats[c].qty += Number(it.qty) || 0; cats[c].total += (Number(it.qty) || 0) * (Number(it.price) || 0) * discFactor(s); }));
   const catRows = Object.values(cats).sort((a, b) => b.total - a.total);
   const catMax = Math.max(0, ...catRows.map(c => c.total));
 
@@ -1729,9 +1742,9 @@ function newSale(status, payment, received) {
 }
 const cartItems = () => S.cart.map(l => ({id: l.id, name: l.name, price: l.price, qty: l.qty}));
 const cartFields = () => ({items: cartItems(), total: cartTotal(), ...orderFields(), editedAt: Date.now()});
-function resetCart() { S.ad = false; S.cart = []; S.note = ""; S.far = false; S.farManual = false; S.editId = null; S.mode = "retiro"; S.addr = ""; S.onote = ""; }
+function resetCart() { S.ad = false; S.disc = 0; S.cart = []; S.note = ""; S.far = false; S.farManual = false; S.editId = null; S.mode = "retiro"; S.addr = ""; S.onote = ""; }
 const isFar = () => S.mode === "envio" && S.far;
-const orderFields = () => ({note: S.note.trim(), mode: S.mode, address: S.mode === "envio" ? S.addr.trim() : "", orderNote: S.onote.trim(), far: isFar(), farFee: isFar() ? farFee() : 0, fromAd: !!S.ad});
+const orderFields = () => ({note: S.note.trim(), mode: S.mode, address: S.mode === "envio" ? S.addr.trim() : "", orderNote: S.onote.trim(), far: isFar(), farFee: isFar() ? farFee() : 0, fromAd: !!S.ad, discPct: S.disc || 0, discount: cartDiscount()});
 // Tipo de pedido, dirección y nota, para mostrar en listas y detalles.
 // Texto corto de la ubicación para listas y tickets (los enlaces largos no se muestran enteros).
 function addressShort(raw) {
@@ -1745,6 +1758,7 @@ function orderMeta(s, opts = {}) {
   if (s.mode === "envio") parts.push(`<span class="pill envio plain">Envío</span>${s.address ? ` <span class="muted">${esc(addressShort(s.address))}</span>` : ""}`);
   else if (s.mode === "retiro") parts.push(`<span class="pill off plain">Retiro</span>`);
   if (s.fromAd) parts.push(`<span class="pill ad plain">📣 Anuncio</span>`);
+  if (Number(s.discPct) > 0) parts.push(`<span class="pill ok plain" title="Descuento aplicado">−${s.discPct}% (${fmt(s.discount)})</span>`);
   if (s.orderNote) parts.push(`<span class="onote">Nota: ${esc(s.orderNote)}</span>`);
   return parts.length ? (opts.inline ? " " : "<br>") + parts.join(" ") : "";
 }
@@ -1782,7 +1796,7 @@ function openTicket(id) {
   if (S.cart.length) { toast(S.editId ? "Guardá o salí del ticket que estás editando antes de abrir otro." : "Guardá o vaciá el pedido en pantalla antes de abrir un ticket guardado.", "bad"); return; }
   S.editId = id;
   S.cart = (s.items || []).map(it => ({...it}));
-  S.note = s.note || ""; S.far = !!s.far; S.farManual = false; S.ad = !!s.fromAd;
+  S.note = s.note || ""; S.far = !!s.far; S.farManual = false; S.ad = !!s.fromAd; S.disc = Number(s.discPct) || 0;
   S.mode = s.mode === "envio" ? "envio" : (s.far ? "envio" : "retiro"); S.addr = s.address || ""; S.onote = s.orderNote || "";
   closeModalSilently(); goSell();
   setTimeout(() => { const n = $("#note"); if (n) n.focus(); }, 0);
@@ -2455,6 +2469,7 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", e => {
   if (e.target.id === "fromad") { S.ad = e.target.checked; }
+  if (e.target.id === "disc") { S.disc = e.target.checked ? DISC_PCT : 0; render(); const c = $("#disc"); if (c) c.focus(); }
   if (e.target.id === "far") { S.far = e.target.checked; S.farManual = true; } // lo que elegís a mano manda sobre la zona
   if (e.target.name === "omode") { S.mode = e.target.value; if (S.mode !== "envio") S.far = false; else autoFar(); render(); if (S.mode === "envio") { const a = $("#addr"); if (a) a.focus(); } }
   if (e.target.id === "statmonth" && e.target.value) { S.statMonth = e.target.value; render(); }
@@ -2850,6 +2865,10 @@ function receiptLines(sale, T) {
   L.push(...itemLines(sale.items, W));
   if (sale.orderNote) { L.push(sepLine(W)); wrapText("NOTA: " + sale.orderNote, W).forEach(t => L.push({t, b: true})); }
   L.push(sepLine(W));
+  if (Number(sale.discount) > 0) {
+    L.push({t: pair("Subtotal", money(sale.total + sale.discount), W)});
+    L.push({t: pair(`Descuento ${sale.discPct}%`, "-" + money(sale.discount), W)});
+  }
   L.push({t: pair(kind === "pending" ? "A COBRAR" : "TOTAL", money(sale.total), H), b: true, big: true});
   if (kind === "pending") L.push({t: "Todavía no se cobró", c: true});
   else if (sale.payment) {
