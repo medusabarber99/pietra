@@ -711,6 +711,14 @@ function summarize(sales, opening, cadeteFijo = null) {
   };
 }
 
+// Resumen de un turno. cashAdj (en el turno) corrige a mano el reparto efectivo/POS: lo que se saca de uno pasa al otro.
+// No cambia el total ni cómo figura cobrado cada pedido.
+function summarizeShift(sh, sales) {
+  const m = summarize(sales, sh.openingCash, shiftCadeteBase(sh));
+  const adj = Number(sh.cashAdj) || 0;
+  return adj ? {...m, cash: m.cash + adj, pos: m.pos - adj, expectedCash: m.expectedCash + adj} : m;
+}
+
 /* ---------- Datos ---------- */
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({code: "timeout"}), ms))]);
 // Escrituras que necesitan internet (menú, configuración, cierre de turno).
@@ -1190,7 +1198,7 @@ function shiftParts() {
   let top, notes = "", rest = "";
   if (sh) {
     const sales = shiftSales(sh.id);
-    const sum = summarize(sales, sh.openingCash, shiftCadeteBase(sh));
+    const sum = summarizeShift(sh, sales);
     top = `<div class="page-head"><h2>Turno abierto</h2><span class="pill ok">Desde las ${hhmm(sh.openedAt)} · ${dur(Date.now() - sh.openedAt)}</span><span class="spacer"></span>
         ${S.phone ? "" : `<button class="btn primary" data-act="close-shift">Cerrar turno</button>`}</div>
       ${S.phone ? `<p class="pcnote">Estás viendo el turno en vivo. Se cierra desde la PC de la caja.</p>` : ""}
@@ -2054,7 +2062,7 @@ function closeShiftDialog() {
     return;
   }
   const sales = shiftSales(sh.id);
-  const sum = summarize(sales, sh.openingCash, shiftCadeteBase(sh));
+  const sum = summarizeShift(sh, sales);
   const pend = sales.filter(isPending);
   openModal("Cerrar turno", `<p class="hint" style="margin:0">Turno de ${hhmm(sh.openedAt)} a ${hhmm(Date.now())} · ${dur(Date.now() - sh.openedAt)}</p>
     ${pend.length ? `<div class="card"><header><h3>${plural(pend.length, "ticket sin cobrar", "tickets sin cobrar")}</h3><span class="muted">Cobralos o anulalos antes de cerrar</span></header>${salesTable(pend)}</div>` : ""}
@@ -3052,7 +3060,7 @@ async function printPendingNow(sale, btn) {
 // Ticket de cierre de turno: resumen de ventas, cobros, caja, cadete, productos y notas.
 function closingLines(sh, sales, notes, T) {
   const W = paperCols(T);
-  const m = sh.summary || summarize(sales || [], sh.openingCash, shiftCadeteBase(sh));
+  const m = sh.summary || summarizeShift(sh, sales || []);
   const L = [], hr = () => L.push(sepLine(W)), row = (a, b, o = {}) => L.push({t: pair(a, b, W), ...o});
   const head = String(T.header ?? "Pizzería Pietra").split("\n").filter(x => x.trim());
   if (head.length) wrapText(head[0].trim(), Math.floor(W / 2)).forEach(t => L.push({t, c: true, b: true, big: true}));
