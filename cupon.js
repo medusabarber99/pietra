@@ -15,7 +15,9 @@ const CUPON = (() => {
     line("field", "Nombre"), line("field", "Apellido"), line("field", "Dirección"), line("field", "Documento"), line("field", "Celular"),
     line("fill", "*", {gap: 2.2, weight: 600})],
     t: {width: 72, margin: 2, top: 0, bottom: 2, extra: 0, font: "Roboto Mono", dark: 50, box: false, cut: true, digits: 4}});
-  let C = null, dirty = false, sel = 1, past = [], lastKey = "", over = [], next = 1, qty = 1, batch = null, root = null, frame = 0;
+  // group: renglones elegidos (se editan juntos); sel: el último que se tocó.
+  const LOCK = {size: 16, scale: 70, space: -2, gap: -1}; // mínimos del renglón con el nombre del local
+  let C = null, dirty = false, sel = 1, group = new Set([1]), past = [], lastKey = "", over = [], next = 1, qty = 1, batch = null, root = null, frame = 0;
   const q = s => root.querySelector(s);
   const valid = s => !!(s && s.t && Array.isArray(s.lines) && s.lines.some(l => l.lock));
   function load() {
@@ -92,24 +94,28 @@ const CUPON = (() => {
   function num(box, o, k, label, min, max, step) {
     const d = document.createElement("div"); d.className = "field";
     d.innerHTML = `<span>${label}</span><div class="cu-num"><input type="range" aria-label="${label}" min="${min}" max="${max}" step="${step}"><input class="text" type="number" aria-label="${label}, valor" min="${min}" max="${max}" step="${step}"></div>`;
-    const [r, n] = d.querySelectorAll("input"); r.value = n.value = o[k];
-    const set = (v, from) => { if (v === "" || !isFinite(v)) return; v = Math.min(max, Math.max(min, +v)); if (step === 1) v = Math.round(v); mark(label + sel); o[k] = v; if (from !== r) r.value = v; if (from !== n) n.value = v; draw(); };
-    r.oninput = () => set(r.value, r); n.oninput = () => set(n.value, n); n.onchange = () => { n.value = o[k]; }; box.append(d);
+    const [r, n] = d.querySelectorAll("input"), os = [].concat(o), same = os.every(x => x[k] === os[0][k]);
+    r.value = os[0][k]; n.value = same ? os[0][k] : ""; n.placeholder = "varios";
+    const set = (v, from) => { if (v === "" || !isFinite(v)) return; v = Math.min(max, Math.max(min, +v)); if (step === 1) v = Math.round(v); mark(label + [...group]); os.forEach(x => { x[k] = x.lock && k in LOCK ? Math.max(LOCK[k], v) : v; }); if (from !== r) r.value = v; if (from !== n) n.value = v; draw(); };
+    r.oninput = () => set(r.value, r); n.oninput = () => set(n.value, n); n.onchange = () => { if (os.every(x => x[k] === os[0][k])) n.value = os[0][k]; }; box.append(d);
   }
   function pick(box, o, k, label, opts) {
     const l = document.createElement("label"); l.className = "field"; l.innerHTML = `<span>${label}</span>`;
-    const s = document.createElement("select"); s.className = "text"; opts.forEach(([v, t]) => s.add(new Option(t, v))); s.value = o[k];
-    s.onchange = () => { mark(""); o[k] = s.value; ready().then(draw); }; l.append(s); box.append(l);
+    const s = document.createElement("select"); s.className = "text"; opts.forEach(([v, t]) => s.add(new Option(t, v))); const os = [].concat(o);
+    if (os.every(x => x[k] === os[0][k])) s.value = os[0][k]; else { const v = new Option("Varios", "?", true, true); v.disabled = true; s.prepend(v); }
+    s.onchange = () => { mark(""); os.forEach(x => { x[k] = s.value; }); ready().then(draw); }; l.append(s); box.append(l);
   }
   function check(box, o, k, label) {
     const l = document.createElement("label"); l.className = "check"; const i = document.createElement("input"); i.type = "checkbox"; i.checked = !!o[k];
     i.onchange = () => { mark(""); o[k] = i.checked; draw(); }; l.append(i, " " + label); box.append(l);
   }
-  function choose(i) { sel = i; [...q("#cu-list").children].forEach((d, j) => d.classList.toggle("on", j === i)); props(); }
+  const paint = () => [...q("#cu-list").children].forEach((d, j) => { const on = group.has(j); d.classList.toggle("on", on); d.querySelector("[type=checkbox]").checked = on; });
+  function choose(i) { sel = i; if (!group.has(i)) group = new Set([i]); paint(); props(); }
+  function toggle(i, on) { if (on) { group.add(i); sel = i; } else if (group.size > 1) { group.delete(i); sel = Math.max(...group); } paint(); props(); }
   function list() {
     q("#cu-list").replaceChildren(...C.lines.map((l, i) => {
-      const d = document.createElement("div"); d.className = "cu-it" + (i === sel ? " on" : "");
-      const b = document.createElement("button"); b.type = "button"; b.className = "btn sm"; b.textContent = i + 1; b.setAttribute("aria-label", "Elegir renglón " + (i + 1)); b.onclick = () => choose(i);
+      const d = document.createElement("div"); d.className = "cu-it" + (group.has(i) ? " on" : "");
+      const b = document.createElement("label"), k = document.createElement("input"); b.className = "cu-pick"; k.type = "checkbox"; k.checked = group.has(i); k.setAttribute("aria-label", "Seleccionar renglón " + (i + 1)); k.onchange = () => toggle(i, k.checked); b.append(k, String(i + 1));
       const t = document.createElement("input"), fixed = l.type === "img" || l.type === "rule"; t.className = "text"; t.setAttribute("aria-label", `${NAMES[l.type]}, renglón ${i + 1}`);
       t.value = fixed ? NAMES[l.type] : l.text; t.readOnly = !!l.lock || fixed;
       t.onfocus = () => choose(i); t.oninput = () => { mark("txt" + i); l.text = t.value; draw(); };
@@ -117,25 +123,28 @@ const CUPON = (() => {
     }));
   }
   function props() {
-    const l = C.lines[sel], b = q("#cu-props"), isT = ["text", "field", "fill"].includes(l.type);
-    b.innerHTML = `<strong>Renglón ${sel + 1}: ${NAMES[l.type].toLowerCase()}</strong><div class="cu-grid"></div>
+    const idx = [...group].sort((a, b) => a - b), ls = idx.map(i => C.lines[i]), one = ls.length === 1, b = q("#cu-props");
+    const T = ls.filter(l => ["text", "field", "fill"].includes(l.type)), A = ls.filter(l => l.type === "text" || l.type === "img"), lock = ls.some(l => l.lock), only = one && lock;
+    q("#cu-allsel").textContent = one ? "Marcar todos" : "Desmarcar";
+    b.innerHTML = `<strong>${one ? `Renglón ${idx[0] + 1}: ${NAMES[ls[0].type].toLowerCase()}` : `${ls.length} renglones seleccionados`}</strong>${one ? "" : `<p class="hint" style="margin:0">Lo que cambies acá se aplica a todos los seleccionados.</p>`}<div class="cu-grid"></div>
       <div class="actions"><button type="button" class="btn sm">Subir</button><button type="button" class="btn sm">Bajar</button><button type="button" class="btn sm">Duplicar</button><button type="button" class="btn sm">Borrar</button></div>
-      ${l.lock ? `<p class="hint" style="margin:0">El nombre de Pietra queda fijo porque identifica quién organiza el sorteo.</p>` : ""}`;
+      ${lock ? `<p class="hint" style="margin:0">El nombre de Pietra queda fijo porque identifica quién organiza el sorteo.</p>` : ""}`;
     const g = b.querySelector(".cu-grid"), [up, dn, du, rm] = b.querySelectorAll(".actions button");
-    if (isT) { num(g, l, "size", "Tamaño de letra", l.lock ? 16 : 8, 120, .1); num(g, l, "weight", "Grosor de letra", 100, 900, 50); num(g, l, "scale", "Ancho de letra (%)", l.lock ? 70 : 40, 200, 1); num(g, l, "space", "Espacio entre letras", l.lock ? -2 : -6, 30, .5); }
-    if (l.type === "rule") num(g, l, "size", "Grosor de la raya", 8, 120, 1);
-    if (l.type === "img") num(g, l, "scale", "Tamaño del logo (%)", 5, 100, 1);
-    num(g, l, "gap", "Espacio arriba (mm)", l.lock ? -1 : -5, 40, .1);
-    if (l.type === "text" || l.type === "img") pick(g, l, "align", "Alineación", [["left", "Izquierda"], ["center", "Centro"], ["right", "Derecha"]]);
-    if (isT) pick(g, l, "font", "Tipo de letra", [["", "La del ticket"], ...FONTS.map(f => [f, f])]);
-    up.disabled = !sel; dn.disabled = sel === C.lines.length - 1; du.disabled = rm.disabled = !!l.lock;
-    const mv = d => { mark(""); C.lines.splice(sel, 1); sel += d; C.lines.splice(sel, 0, l); all(); };
+    if (T.length) { num(g, T, "size", "Tamaño de letra", only ? LOCK.size : 8, 120, .1); num(g, T, "weight", "Grosor de letra", 100, 900, 50); num(g, T, "scale", "Ancho de letra (%)", only ? LOCK.scale : 40, 200, 1); num(g, T, "space", "Espacio entre letras", only ? LOCK.space : -6, 30, .5); }
+    if (ls.every(l => l.type === "rule")) num(g, ls, "size", "Grosor de la raya", 8, 120, 1);
+    if (ls.every(l => l.type === "img")) num(g, ls, "scale", "Tamaño del logo (%)", 5, 100, 1);
+    num(g, ls, "gap", "Espacio arriba (mm)", only ? LOCK.gap : -5, 40, .1);
+    if (A.length) pick(g, A, "align", "Alineación", [["left", "Izquierda"], ["center", "Centro"], ["right", "Derecha"]]);
+    if (T.length) pick(g, T, "font", "Tipo de letra", [["", "La del ticket"], ...FONTS.map(f => [f, f])]);
+    up.disabled = !idx[0]; dn.disabled = idx[idx.length - 1] === C.lines.length - 1; du.disabled = rm.disabled = ls.every(l => l.lock);
+    const mv = d => { mark(""); (d < 0 ? idx : [...idx].reverse()).forEach(i => { const [l] = C.lines.splice(i, 1); C.lines.splice(i + d, 0, l); }); sel += d; group = new Set(idx.map(i => i + d)); all(true); };
     up.onclick = () => mv(-1); dn.onclick = () => mv(1);
-    du.onclick = () => { mark(""); C.lines.splice(++sel, 0, {...l}); all(); };
-    rm.onclick = () => { mark(""); C.lines.splice(sel, 1); all(); };
+    du.onclick = () => { mark(""); const cp = ls.filter(l => !l.lock).map(l => ({...l})), at = idx[idx.length - 1] + 1; C.lines.splice(at, 0, ...cp); sel = at; group = new Set(cp.map((_, i) => at + i)); all(true); };
+    rm.onclick = () => { mark(""); C.lines = C.lines.filter((l, i) => l.lock || !group.has(i)); sel = idx[0]; all(); };
   }
-  function all() {
-    sel = Math.max(0, Math.min(sel, C.lines.length - 1)); list(); props();
+  // keep: conserva la selección de varios renglones; si no, queda elegido solo "sel".
+  function all(keep) {
+    sel = Math.max(0, Math.min(sel, C.lines.length - 1)); if (keep !== true || [...group].some(i => i >= C.lines.length)) group = new Set([sel]); list(); props();
     const a = q("#cu-ticket"), t = C.t; a.replaceChildren();
     num(a, t, "width", "Ancho del ticket (mm)", 40, 72, .5); num(a, t, "margin", "Margen a los costados (mm)", 0, 15, .5);
     num(a, t, "top", "Blanco extra arriba (mm)", 0, 80, .5); num(a, t, "bottom", "Blanco abajo (mm)", 0, 80, .5);
@@ -175,8 +184,8 @@ const CUPON = (() => {
 .cu-side{position:sticky;top:0}.cu-form{display:flex;flex-direction:column;gap:12px;min-width:0}
 #cu-paper{width:100%;background:#fff;box-shadow:0 6px 20px rgba(0,0,0,.18);max-height:52vh;overflow:auto;padding:0 5%}
 #cu-paper canvas{display:block;width:100%;height:auto}
-#cu-list{display:grid;gap:4px}.cu-it{display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px;padding:3px;border-radius:10px}
-.cu-it.on{background:var(--accent-soft)}.cu-it .btn{padding:0}
+#cu-list{display:grid;gap:4px}.cu-it{display:grid;grid-template-columns:54px minmax(0,1fr);gap:6px;padding:3px;border-radius:10px}
+.cu-it.on{background:var(--accent-soft)}.cu-pick{display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;cursor:pointer}.cu-pick input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
 #cu-props{background:var(--sunk);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
 .cu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 18px}
 .cu-num{display:grid;grid-template-columns:minmax(0,1fr) 86px;gap:10px;align-items:center}.cu-num input[type=range]{width:100%;accent-color:var(--accent)}
@@ -184,7 +193,7 @@ const CUPON = (() => {
 @media (max-width:900px){.cu-wrap{grid-template-columns:minmax(0,1fr)}.cu-side{order:-1;position:static}}
 </style>
     <div class="card" id="cupon-card" style="grid-column:1/-1;overflow:visible"><header><h3>Cupón de sorteo</h3><span class="muted">Editalo e imprimilo desde acá</span></header><div class="body"><div class="cu-wrap">
-      <div class="cu-form"><div id="cu-list"></div>
+      <div class="cu-form"><div class="actions" style="align-items:center;flex-wrap:wrap"><span class="hint" style="margin:0;flex:1">Marcá varios renglones para editarlos juntos.</span><button type="button" class="btn sm" id="cu-allsel">Marcar todos</button></div><div id="cu-list"></div>
         <div class="actions" style="flex-wrap:wrap"><button type="button" class="btn sm" data-cu="text">+ Texto</button><button type="button" class="btn sm" data-cu="field">+ Campo con puntos</button><button type="button" class="btn sm" data-cu="fill">+ Línea de símbolos</button><button type="button" class="btn sm" data-cu="rule">+ Raya</button><label class="btn sm" for="cu-file">+ Logo</label><input id="cu-file" type="file" accept="image/*" hidden></div>
         <p class="hint" style="margin:0">Escribí {fecha} para la fecha del día y {n} para el número de cupón.</p>
         <div id="cu-props"></div>
@@ -214,11 +223,12 @@ const CUPON = (() => {
       };
       i.onerror = () => { URL.revokeObjectURL(u); toast("No se pudo leer esa imagen. Probá con otra.", "bad"); }; i.src = u;
     };
-    q("#cu-undo").onclick = () => { if (!past.length) return; C = JSON.parse(past.pop()); lastKey = ""; dirty = true; loadAll().then(all); };
+    q("#cu-allsel").onclick = () => { group = group.size > 1 ? new Set([sel]) : new Set(C.lines.map((_, i) => i)); paint(); props(); };
+    q("#cu-undo").onclick = () => { if (!past.length) return; C = JSON.parse(past.pop()); lastKey = ""; dirty = true; loadAll().then(() => all()); };
     q("#cu-reset").onclick = () => { mark(""); C = initial(); sel = 1; all(); toast("Diseño original. Tocá Guardar diseño para dejarlo así."); };
     q("#cu-save").onclick = () => store("Diseño del cupón guardado");
     q("#cu-print").onclick = print;
-    loadAll().then(all);
+    loadAll().then(() => all());
   }
   return {card, mount, bytesFor, canvasFor};
 })();
