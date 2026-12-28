@@ -42,7 +42,7 @@ const TK_GLYPHS = {
   "9": [[1.6,2.6,3.6,0,7.4,0,9.8,3,9.8,14,7.4,17,3.6,17,1.2,14.2,1.2,10,3.6,7.2,7.4,7.2,9.8,10]],
   "/": [[1,-0.5,10,17.5]],
   "-": [[2.2,8.5,8.8,8.5]],
-  "*": [[1,8.5,10,8.5],[2.8,3.6,8.2,13.4],[2.8,13.4,8.2,3.6]],
+  "*": [[5.5,13.6,5.5,3.4],[1.2,11.2,9.8,5.8],[1.2,5.8,9.8,11.2]],
   "B": [[1.4,0,1.4,17,6.8,17,9,15,9,11,6.8,9,1.4,9],[6.8,9,9.6,6.6,9.6,2.6,7,0,1.4,0]],
   "G": [[9.6,14,7.4,17,3.6,17,1.2,14,1.2,3,3.6,0,7.4,0,9.8,2.6,9.8,8,6,8]],
   "H": [[1.4,0,1.4,17],[9.6,0,9.6,17],[1.4,9,9.6,9]],
@@ -98,15 +98,22 @@ const TK_GLYPHS = {
 const TK_MARKS = {"\u0301": [[5.2, 2, 7, 5]], "\u0300": [[5.8, 2, 4, 5]], "\u0303": [[2.4, 2.6, 4, 4.2, 6.8, 2.8, 8.6, 4.4]], "\u0308": [[3.4, 3, 3.4, 3.8], [7.6, 3, 7.6, 3.8]], "\u0302": [[3, 2.2, 5.5, 4.6, 8, 2.2]]};
 const TK_K = .86, TK_CW = 12; // alto relativo de la letra y ancho de cada letra, en puntos de impresora (8 por mm)
 
-// Escribe un renglón centrado en la altura cy. x, cy y scale van en puntos de impresora.
-function tkText(ctx, s, x, cy, scale = 1, w = 1.95) {
-  const base = cy + 8.5 * TK_K * scale, X = v => x + v * scale, Y = v => base - v * TK_K * scale;
-  ctx.strokeStyle = ctx.fillStyle = "#000"; ctx.lineCap = ctx.lineJoin = "round"; ctx.lineWidth = w * scale;
+// Grosor del trazo en puntos de impresora: [ancho, alto].
+const TK_PENS = {fina: [1, 1], media: [2, 1], gruesa: [2, 2]};
+// Escribe un renglón centrado en la altura cy. Va punto por punto (sin suavizado) para que todas las letras tengan el mismo grosor.
+function tkText(ctx, s, x, cy, scale = 1, weight = "fina") {
+  const [pw, ph] = (TK_PENS[weight] || TK_PENS.fina).map(n => n * scale);
+  const base = cy + 8.5 * TK_K * scale, X = v => Math.round(x + v * scale - pw / 2), Y = v => Math.round(base - v * TK_K * scale - ph / 2);
+  ctx.fillStyle = "#000";
   const strokes = (list, dy) => list.forEach(l => {
-    ctx.beginPath(); for (let i = 0; i < l.length; i += 2) ctx[i ? "lineTo" : "moveTo"](X(l[i]), Y(l[i + 1] + dy)); ctx.stroke();
+    for (let i = 0; i + 3 < l.length; i += 2) {
+      const x0 = X(l[i]), y0 = Y(l[i + 1] + dy), dx = X(l[i + 2]) - x0, d = Y(l[i + 3] + dy) - y0, n = Math.max(Math.abs(dx), Math.abs(d), 1);
+      for (let k = 0; k <= n; k++) ctx.fillRect(Math.round(x0 + dx * k / n), Math.round(y0 + d * k / n), pw, ph);
+    }
   });
+  const dot = (weight === "gruesa" ? 3 : 2) * scale;
   for (const ch of String(s)) {
-    if (ch === "." || ch === ":") (ch === "." ? [0] : [1.5, 8.5]).forEach(y => ctx.fillRect(Math.round(X(4.1)), Math.round(Y(y) - 2.1 * scale), 3 * scale, 3 * scale));
+    if (ch === "." || ch === ":") (ch === "." ? [0] : [1.5, 8.5]).forEach(y => ctx.fillRect(Math.round(x + 5.5 * scale - dot / 2), Math.round(base - y * TK_K * scale - dot + scale), dot, dot));
     else if (TK_GLYPHS[ch]) strokes(TK_GLYPHS[ch], 0);
     else {
       const [b, ...marks] = ch.normalize("NFD"), lower = b === b.toLowerCase();
@@ -131,35 +138,44 @@ const tkPaper = () => Number((tkDraft || S.ticket).paper) === 80 ? 80 : 58;
 const tkDots = () => tkPaper() === 80 ? 576 : 384;
 
 /* ---------- Ticket de sorteo ---------- */
-const RAFFLE_DEFAULT = {sep: "*", title: "SORTEO PIETRA", big: false, dateLabel: "Fecha:", dateMode: "hoy", date: "", num: true, digits: 7, next: 1, fields: "Nombre\nApellido\nDirección\nDocumento\nCelular", fill: ".", foot: ""};
-const raffleNow = () => ({...RAFFLE_DEFAULT, ...(S.settings.raffle || {})});
+const RAFFLE_DEFAULT = {sep: "*", title: "SORTEO PIETRA", big: false, dateLabel: "Fecha:", today: true, date: "", num: true, digits: 7, next: 1, n2: "", n3: "", weight: "fina", margin: "0", fields: "Nombre\nApellido\nDirección\nDocumento\nCelular", fill: ".", foot: ""};
+function raffleNow() {
+  const o = S.settings.raffle || {}, R = {...RAFFLE_DEFAULT, ...o};
+  if (o.dateMode && o.today == null) { // diseño guardado con la versión anterior
+    const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(o.date || "");
+    R.today = o.dateMode === "hoy"; R.date = o.dateMode === "fija" && m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+  }
+  delete R.dateMode; return R;
+}
+// El ticket siempre lleva el nombre del local: si el título no lo tiene, se agrega arriba.
+function raffleTitle(R) {
+  const name = String(S.settings.businessName || "").trim() || "Pietra", t = rLines(R.title);
+  return catKey(t.join(" ")).includes(catKey(name)) ? t : [name.toUpperCase(), ...t];
+}
 const rLines = t => String(t || "").split("\n").map(x => x.trim()).filter(Boolean);
 const slashDate = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-function raffleDate(R) {
-  if (R.dateMode === "blanco") return "../../....";
-  if (R.dateMode === "fija") { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(R.date || ""); return m ? `${m[3]}/${m[2]}/${m[1]}` : "../../...."; }
-  return R.dateMode === "no" ? "" : slashDate(new Date());
-}
+const raffleDate = R => R.today ? slashDate(new Date()) : String(R.date || "").trim();
 // Dibuja el ticket con las medidas del original: 40 letras por renglón en papel de 80 mm (32 en 58 mm), 4,5 mm entre renglones.
 function raffleCanvas(R, n) {
   const dots = tkDots(), cols = tkPaper() === 80 ? 40 : 32, left = tkPaper() === 80 ? 32 : 0;
   const rows = []; let y = 12;
   const add = (t, gap, o = {}) => { if (rows.length) y += gap; else if (o.scale === 2) y += 10; rows.push({t, y, ...o}); };
   const sep = String(R.sep || "").trim().slice(0, 1);
-  if (sep) add(sep.repeat(cols), 0, {w: 1.4});
+  if (sep) add(sep.repeat(cols), 0);
   const scale = R.big ? 2 : 1;
-  const title = rLines(R.title).flatMap(t => wrapText(t, Math.floor(cols / scale)));
+  const title = raffleTitle(R).flatMap(t => wrapText(t, Math.floor(cols / scale)));
   title.forEach((t, i) => add(t, R.big ? (i ? 48 : 48) : (i ? 36 : 42), {c: true, scale}));
   const date = raffleDate(R), num = R.num ? String(n).padStart(Math.min(10, Math.max(1, Number(R.digits) || 1)), "0") : "";
-  const line = [[String(R.dateLabel || "").trim(), date].filter(Boolean).join(" "), num].filter(x => x).join(" - ");
-  const head = date || num ? wrapText(date ? line : num, cols) : [];
+  const codes = R.num ? [num, R.n2, R.n3].map(v => String(v ?? "").trim()).filter(Boolean) : [];
+  const line = [[String(R.dateLabel || "").trim(), date].filter(Boolean).join(" "), ...codes].filter(Boolean).join(" - ");
+  const head = line ? wrapText(line, cols) : [];
   head.forEach((t, i) => add(t, i ? 36 : title.length ? 54 : 60));
   const fill = String(R.fill || "").slice(0, 1) || " ";
   rLines(R.fields).forEach((t, i) => add(padR(t, cols).slice(0, Math.min(t.length, cols)) + fill.repeat(Math.max(0, cols - t.length)), i || head.length ? 36 : 54));
   rLines(R.foot).flatMap(t => wrapText(t, cols)).forEach((t, i) => add(t, i ? 32 : 46, {c: true}));
-  if (sep) add(sep.repeat(cols), 51, {w: 1.4});
+  if (sep) add(sep.repeat(cols), 51);
   const c = tkCanvas(dots, Math.ceil(y + 16)), x = c.getContext("2d");
-  rows.forEach(r => { const s = r.scale || 1; tkText(x, r.t, left + (r.c ? Math.round((cols - r.t.length * s) / 2 * TK_CW) : 0), r.y, s, r.w); });
+  rows.forEach(r => { const s = r.scale || 1; tkText(x, r.t, left + (r.c ? Math.round((cols - r.t.length * s) / 2 * TK_CW) : 0), r.y, s, R.weight); });
   return tkBitonal(c);
 }
 
@@ -203,19 +219,39 @@ function shrinkImage(img, box, turn) {
 /* ---------- Impresión ---------- */
 // La imagen se manda en franjas para no llenar la memoria de la impresora.
 function canvasBytes(c) {
-  const w = c.width, h = c.height, p = c.getContext("2d").getImageData(0, 0, w, h).data, bpr = w / 8;
-  const b = [0x1B, 0x40, 0x1B, 0x61, 0];
+  return new Uint8Array([0x1B, 0x40, 0x1B, 0x61, 0, ...rasterBytes(c), 0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00]);
+}
+function rasterBytes(c) {
+  const w = c.width, h = c.height, p = c.getContext("2d").getImageData(0, 0, w, h).data, bpr = w / 8, b = [];
   for (let y0 = 0; y0 < h; y0 += 120) {
     const n = Math.min(120, h - y0); b.push(0x1D, 0x76, 0x30, 0, bpr & 255, bpr >> 8, n & 255, n >> 8);
     for (let y = y0; y < y0 + n; y++) for (let bx = 0; bx < bpr; bx++) { let v = 0; for (let k = 0; k < 8; k++) if (p[(y * w + bx * 8 + k) * 4] < 128) v |= 0x80 >> k; b.push(v); }
   }
-  b.push(0x1B, 0x64, 0x03, 0x1D, 0x56, 0x42, 0x00);
+  return b;
+}
+/* Margen chico: entre el cabezal y la cuchilla quedan unos 12 mm de papel, que salen en blanco arriba de cada ticket.
+   Para achicarlo, se corta cuando ya se imprimió el comienzo del ticket siguiente: el corte cae justo entre los dos. */
+const HEAD_CUT = 96; // distancia cabezal-cuchilla, en puntos (8 por mm)
+const MARGINS = {1: 64, 2: 48, 3: 32};
+const CUT = [0x1D, 0x56, 0x01];
+function blankRows(n) { const b = []; for (; n > 0; n -= 120) { const k = Math.min(120, n); b.push(0x1D, 0x76, 0x30, 0, 1, 0, k, 0, ...new Array(k).fill(0)); } return b; }
+function tightBytes(c, m) {
+  const w = c.width, p = c.getContext("2d").getImageData(0, 0, w, c.height).data, ink = [];
+  for (let y = 0; y < c.height; y++) { let k = false; for (let q = 0; q < w && !k; q++) k = p[(y * w + q) * 4] < 128; ink.push(k); }
+  const top = ink.indexOf(true), end = ink.lastIndexOf(true) + 1, blank = y => !ink[y - 1] && !ink[y];
+  // El corte frena el papel un instante: se busca el renglón vacío más cercano para que no caiga sobre una letra.
+  let cut = top + HEAD_CUT - m; for (let d = 0; d < 40; d++) { if (blank(cut - d)) { cut -= d; break; } if (blank(cut + d)) { cut += d; break; } }
+  const rows = (a, b) => { const x = tkCanvas(w, b - a); x.getContext("2d").drawImage(c, 0, -a); return rasterBytes(x); };
+  const b = [0x1B, 0x40, 0x1B, 0x61, 0];
+  if (printTail) b.push(...blankRows(printTail.m + HEAD_CUT - (cut - top)));
+  b.push(...rows(top, cut), ...CUT, ...rows(cut, end));
+  printTail = {m, bytes: [...blankRows(HEAD_CUT + m), ...CUT]};
   return new Uint8Array(b);
 }
 let batch = null; // tanda en curso: {stop}
 const copiesOf = el => Math.min(200, Math.max(1, Math.round(Number(el.value)) || 1));
 // Imprime de a un ticket. Si entra una venta en el medio, su ticket sale entre dos de estos.
-async function printBatch(total, make, btn, label) {
+async function printBatch(total, make, btn, label, margin = () => 0) {
   if (batch) { batch.stop = true; return 0; }
   if (!S.printer) { toast("No hay impresora conectada.", "bad"); return 0; }
   const me = batch = {stop: false}; let done = 0;
@@ -223,9 +259,11 @@ async function printBatch(total, make, btn, label) {
   try {
     while (done < total && !me.stop) {
       btn.textContent = `Parar (${done + 1} de ${total})`;
-      if (!await printBytes(async () => canvasBytes(make(done)))) break;
+      const m = margin(done);
+      if (!await printBytes(async () => m ? tightBytes(make(done), m) : canvasBytes(make(done)), !!m)) break;
       done++;
     }
+    if (printTail) await printBytes(async () => new Uint8Array(0)); // último corte
   } finally { batch = null; btn.textContent = label; document.querySelectorAll("[data-batch]").forEach(b => { b.disabled = false; }); }
   if (done) toast(done === total ? `${plural(done, "ticket impreso", "tickets impresos")}` : `Se imprimieron ${done} de ${total}`);
   return done;
@@ -237,18 +275,23 @@ function specialTicketCards() {
   const P = S.settings.printImg || {};
   return `<div class="card" style="grid-column:1/-1"><header><h3>Ticket de sorteo</h3><span class="muted">Cada sector se puede cambiar; la letra queda igual</span></header><div class="body">
     <div class="tk-wrap tk-special"><div class="form">
-      <label class="field"><span>Título (uno o más renglones; vacío = sin título)</span><textarea id="r-title" class="text" style="min-height:54px">${esc(R.title)}</textarea></label>
+      <label class="field"><span>Título (uno o más renglones; siempre lleva el nombre del local)</span><textarea id="r-title" class="text" style="min-height:54px">${esc(R.title)}</textarea></label>
       <label class="check"><input type="checkbox" id="r-big" ${R.big ? "checked" : ""}> Título en letra grande</label>
-      <div class="row2"><label class="field"><span>Texto antes de la fecha</span><input id="r-dateLabel" class="text" maxlength="20" value="${esc(R.dateLabel)}"></label>
-        <label class="field"><span>Fecha</span><select id="r-dateMode">${opt("hoy", "La del día que imprimo", R.dateMode)}${opt("fija", "Una fecha fija", R.dateMode)}${opt("blanco", "Para llenar a mano", R.dateMode)}${opt("no", "Sin fecha", R.dateMode)}</select></label></div>
-      <label class="field" id="r-datebox"><span>Fecha fija</span><input id="r-date" type="date" value="${esc(R.date)}"></label>
+      <div class="row2"><label class="field"><span>Palabra antes de la fecha</span><input id="r-dateLabel" class="text" maxlength="20" value="${esc(R.dateLabel)}"></label>
+        <label class="field"><span>Fecha (sale tal cual la escribís)</span><input id="r-date" class="text" maxlength="20" placeholder="29/12/2026" value="${esc(R.today ? slashDate(new Date()) : R.date)}"></label></div>
+      <label class="check"><input type="checkbox" id="r-today" ${R.today ? "checked" : ""}> Usar siempre la fecha del día que imprimo</label>
       <label class="check"><input type="checkbox" id="r-num" ${R.num ? "checked" : ""}> Numerar los tickets</label>
-      <div class="row2" id="r-numbox"><label class="field"><span>Próximo número</span><input id="r-next" type="number" min="0" step="1" value="${esc(R.next)}"></label>
-        <label class="field"><span>Cantidad de cifras</span><input id="r-digits" type="number" min="1" max="10" step="1" value="${esc(R.digits)}"></label></div>
+      <div class="tk-nums" id="r-numbox"><label class="field"><span>Próximo número</span><input id="r-next" type="number" min="0" step="1" value="${esc(R.next)}"></label><b>-</b>
+        <label class="field"><span>Segundo</span><input id="r-n2" class="text" inputmode="numeric" maxlength="6" value="${esc(R.n2)}"></label><b>-</b>
+        <label class="field"><span>Tercero</span><input id="r-n3" class="text" inputmode="numeric" maxlength="6" value="${esc(R.n3)}"></label>
+        <label class="field"><span>Cifras del primero</span><input id="r-digits" type="number" min="1" max="10" step="1" value="${esc(R.digits)}"></label></div>
       <label class="field"><span>Datos para llenar (uno por renglón)</span><textarea id="r-fields" class="text" style="min-height:124px">${esc(R.fields)}</textarea></label>
       <label class="field"><span>Texto al pie (opcional: premio, día del sorteo, WhatsApp)</span><textarea id="r-foot" class="text" style="min-height:54px">${esc(R.foot)}</textarea></label>
       <div class="row2"><label class="field"><span>Símbolo de las líneas de arriba y abajo</span><input id="r-sep" class="text" maxlength="1" value="${esc(R.sep)}"></label>
         <label class="field"><span>Símbolo para completar</span><input id="r-fill" class="text" maxlength="1" value="${esc(R.fill)}"></label></div>
+      <div class="row2"><label class="field"><span>Grosor de la letra</span><select id="r-weight">${opt("fina", "Fina", R.weight)}${opt("media", "Media", R.weight)}${opt("gruesa", "Gruesa", R.weight)}</select></label>
+        <label class="field"><span>Espacio en blanco arriba y abajo</span><select id="r-margin">${opt("0", "Grande (como antes)", R.margin)}${opt("1", "Prueba 1", R.margin)}${opt("2", "Prueba 2", R.margin)}${opt("3", "Prueba 3", R.margin)}</select></label></div>
+      <div class="actions"><button class="btn sm" id="r-test" data-batch>Imprimir las 3 pruebas de espacio</button></div>
       <div class="actions end"><button class="btn ghost" id="r-reset">Volver al original</button><button class="btn" id="r-save">Guardar diseño</button></div>
     </div>
     <div class="tk-preview"><div class="tk-paper" id="r-preview"></div><small class="muted" id="r-info"></small>
@@ -275,22 +318,22 @@ function mountSpecialTickets(m) {
   /* Sorteo */
   let R = raffleNow();
   const readR = () => {
-    ["title", "dateLabel", "dateMode", "date", "fields", "foot", "sep", "fill"].forEach(k => { R[k] = q("#r-" + k).value; });
-    R.big = q("#r-big").checked; R.num = q("#r-num").checked;
+    ["title", "dateLabel", "date", "n2", "n3", "weight", "margin", "fields", "foot", "sep", "fill"].forEach(k => { R[k] = q("#r-" + k).value; });
+    R.today = q("#r-today").checked; R.big = q("#r-big").checked; R.num = q("#r-num").checked;
     R.next = Math.max(0, Math.round(Number(q("#r-next").value)) || 0); R.digits = Math.min(10, Math.max(1, Math.round(Number(q("#r-digits").value)) || 1));
   };
   const showR = () => {
-    readR(); q("#r-datebox").hidden = R.dateMode !== "fija"; q("#r-numbox").hidden = !R.num;
+    readR(); q("#r-date").disabled = R.today; if (R.today) q("#r-date").value = slashDate(new Date()); q("#r-numbox").hidden = !R.num;
     const c = raffleCanvas(R, R.next), n = copiesOf(q("#r-copies")); q("#r-preview").replaceChildren(c);
-    q("#r-info").textContent = `Papel de ${tkPaper()} mm · unos ${cm(c)} cm` + (R.num && n > 1 ? ` · del ${R.next} al ${R.next + n - 1}` : "");
+    q("#r-info").textContent = `Papel de ${tkPaper()} mm · unos ${MARGINS[R.margin] ? cm({height: c.height - 112 + 2 * MARGINS[R.margin]}) : cm(c)} cm` + (R.num && n > 1 ? ` · del ${R.next} al ${R.next + n - 1}` : "");
   };
   const saveR = msg => { S.settings = {...S.settings, raffle: {...R}}; return saveSettings({raffle: {...R}}, msg); };
   m.querySelectorAll("[id^='r-']").forEach(e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) e.addEventListener("input", showR); });
   q("#r-save").onclick = () => { readR(); saveR("Diseño del ticket guardado"); };
   q("#r-reset").onclick = () => {
-    const next = R.next; R = {...RAFFLE_DEFAULT, next};
-    ["title", "dateLabel", "dateMode", "date", "fields", "foot", "sep", "fill", "next", "digits"].forEach(k => { q("#r-" + k).value = R[k]; });
-    q("#r-big").checked = R.big; q("#r-num").checked = R.num; showR(); toast("Diseño original. Tocá Guardar diseño para dejarlo así.");
+    const {next, margin} = R; R = {...RAFFLE_DEFAULT, next, margin};
+    ["title", "dateLabel", "date", "n2", "n3", "weight", "margin", "fields", "foot", "sep", "fill", "next", "digits"].forEach(k => { q("#r-" + k).value = R[k]; });
+    q("#r-today").checked = R.today; q("#r-big").checked = R.big; q("#r-num").checked = R.num; showR(); toast("Diseño original. Tocá Guardar diseño para dejarlo así.");
   };
   q("#r-print").onclick = async e => {
     if (batch) { batch.stop = true; return; }
@@ -299,10 +342,15 @@ function mountSpecialTickets(m) {
     // Los números se reservan antes de empezar: si se cierra la app o falla la impresora, puede saltearse alguno pero no se repite.
     const keep = n => { S.settings = {...S.settings, raffle: {...D, next: n}}; return saveSettings({raffle: {...D, next: n}}); };
     const reserved = D.num ? keep(first + total) : null;
-    await printBatch(total, i => { next = first + i + 1; return raffleCanvas(D, first + i); }, e.target, "Imprimir");
+    await printBatch(total, i => { next = first + i + 1; return raffleCanvas(D, first + i); }, e.target, "Imprimir", () => MARGINS[D.margin] || 0);
     if (!D.num) return;
     const el = q("#r-next"); el.value = next; if (el.isConnected) showR();
     await reserved; if (next !== first + total) keep(next);
+  };
+  // Tres tickets iguales con distinto espacio en blanco, marcados al pie. No gastan números.
+  q("#r-test").onclick = e => {
+    if (batch) { batch.stop = true; return; }
+    readR(); const D = {...R}; printBatch(3, i => raffleCanvas({...D, foot: `PRUEBA ${i + 1}`}, D.next), e.target, "Imprimir las 3 pruebas de espacio", i => MARGINS[i + 1]);
   };
   /* Imagen */
   let P = {mode: "texto", level: 0, width: 100, src: "", ...(S.settings.printImg || {})}, img = null, full = null, box = null, seq = 0;

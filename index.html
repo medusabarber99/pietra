@@ -96,6 +96,8 @@ textarea.text{min-height:76px;resize:vertical;font-family:var(--body)}
 .tk-print{display:flex;gap:10px;align-items:end;width:100%}
 .tk-print .field{width:96px}
 .tk-print .btn{flex:1}
+.tk-nums{display:grid;grid-template-columns:minmax(0,2fr) auto minmax(0,1fr) auto minmax(0,1fr) minmax(0,1.3fr);gap:8px;align-items:end}
+.tk-nums b{padding-bottom:10px}
 .tk-crop{position:relative;width:fit-content;max-width:100%;touch-action:none;cursor:crosshair;user-select:none;border:1px solid var(--line)}
 .tk-crop img{display:block;max-width:100%;max-height:360px}
 .tk-crop i{position:absolute;border:2px solid var(--accent);box-shadow:0 0 0 1px #FFFFFF;background:rgba(255,255,255,.18);pointer-events:none}
@@ -3029,11 +3031,14 @@ async function escposLines(L, T) {
 async function printSale(sale, T) { return printBytes(() => escposFor(sale, T || S.ticket)); }
 // De a una impresión por vez: si entran dos juntas, la segunda espera a que termine la primera.
 let printQueue = Promise.resolve();
-function printBytes(make) { const p = printQueue.then(() => printBytesNow(make)); printQueue = p.catch(() => {}); return p; }
-async function printBytesNow(make) {
-  if (!S.printer) { toast("No hay impresora conectada.", "bad"); return false; }
+// printTail: corte que quedó pendiente de un ticket de sorteo con margen chico; cualquier otra impresión lo hace primero.
+let printTail = null;
+function printBytes(make, keepTail = false) { const p = printQueue.then(() => printBytesNow(make, keepTail)); printQueue = p.catch(() => {}); return p; }
+async function printBytesNow(make, keepTail) {
+  if (!S.printer) { printTail = null; toast("No hay impresora conectada.", "bad"); return false; }
   try {
-    const bytes = await make();
+    let bytes = await make();
+    if (!keepTail && printTail) { bytes = new Uint8Array([...printTail.bytes, ...bytes]); printTail = null; }
     const ch = S.printer.ch, size = 180;
     for (let i = 0; i < bytes.length; i += size) {
       const part = bytes.slice(i, i + size);
@@ -3042,7 +3047,7 @@ async function printBytesNow(make) {
       await new Promise(r => setTimeout(r, 25));
     }
     return true;
-  } catch (e) { toast("No se pudo imprimir. Revisá que la impresora siga prendida y conectada.", "bad"); return false; }
+  } catch (e) { printTail = null; toast("No se pudo imprimir. Revisá que la impresora siga prendida y conectada.", "bad"); return false; }
 }
 function autoPrint(sale) { if (sale && S.printer && S.ticket.autoPrint) printCopy(sale, "paid"); }
 // Copias automáticas: "pending" al guardar un pedido y "paid" al cobrarlo. Cada ticket guarda en la cuenta
