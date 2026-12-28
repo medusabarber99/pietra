@@ -88,18 +88,6 @@ textarea.text{min-height:76px;resize:vertical;font-family:var(--body)}
 .tk-preview .seg{width:100%;max-width:400px}
 .tk-preview .seg label{padding:8px 4px;font-size:13px}
 .tk-preview #t-preview{max-width:100%;overflow-x:auto}
-.tk-special{grid-template-columns:minmax(0,1fr) minmax(280px,420px)}
-.tk-special .row2{align-items:end}
-.tk-special [hidden]{display:none!important}
-.tk-paper{width:100%;background:#FFFFFF;color:#5A5A5A;padding:14px 5%;border-radius:3px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
-.tk-paper canvas{display:block;width:100%;height:auto}
-.tk-print{display:flex;gap:10px;align-items:end;width:100%}
-.tk-print .field{width:96px}
-.tk-print .btn{flex:1}
-.tk-crop{position:relative;width:fit-content;max-width:100%;touch-action:none;cursor:crosshair;user-select:none;border:1px solid var(--line)}
-.tk-crop img{display:block;max-width:100%;max-height:360px}
-.tk-crop i{position:absolute;border:2px solid var(--accent);box-shadow:0 0 0 1px #FFFFFF;background:rgba(255,255,255,.18);pointer-events:none}
-@media (max-width:900px){ .tk-special{grid-template-columns:minmax(0,1fr)} }
 .statusline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .login{max-width:420px}
 @media (max-width:900px){ .tk-wrap{grid-template-columns:1fr} .cfg{grid-template-columns:1fr} }
@@ -562,7 +550,6 @@ body.phone .toast{text-align:center}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="ubicacion.js"></script>
 <script src="iconos.js"></script>
-<script src="tickets.js"></script>
 <script>
 "use strict";
 /* ---------- Utilidades ---------- */
@@ -2723,7 +2710,6 @@ function viewConfig() {
             <label><input type="radio" name="t-pv" value="pendiente">Pedido pendiente</label><label><input type="radio" name="t-pv" value="venta" checked>Comprobante</label><label><input type="radio" name="t-pv" value="cierre">Cierre</label></div>
           <div id="t-preview"></div><small class="muted" id="t-pvinfo"></small></div></div>
       </div></div>
-      ${typeof specialTicketCards === "function" ? specialTicketCards() : ""}
     </div></div>`;
 }
 
@@ -2790,7 +2776,6 @@ function mountConfig() {
   };
   mountPrinter();
   prev();
-  if (typeof mountSpecialTickets === "function") mountSpecialTickets(m);
   const imp = m.querySelector("#c-import"), impMsg = m.querySelector("#c-import-msg");
   imp.onchange = async e => {
     const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -3027,16 +3012,10 @@ async function escposLines(L, T) {
   return new Uint8Array(b);
 }
 async function printSale(sale, T) { return printBytes(() => escposFor(sale, T || S.ticket)); }
-// De a una impresión por vez: si entran dos juntas, la segunda espera a que termine la primera.
-let printQueue = Promise.resolve();
-// printTail: corte que quedó pendiente de un ticket de sorteo con margen chico; cualquier otra impresión lo hace primero.
-let printTail = null;
-function printBytes(make, keepTail = false) { const p = printQueue.then(() => printBytesNow(make, keepTail)); printQueue = p.catch(() => {}); return p; }
-async function printBytesNow(make, keepTail) {
-  if (!S.printer) { printTail = null; toast("No hay impresora conectada.", "bad"); return false; }
+async function printBytes(make) {
+  if (!S.printer) { toast("No hay impresora conectada.", "bad"); return false; }
   try {
-    let bytes = await make();
-    if (!keepTail && printTail) { bytes = new Uint8Array([...printTail.bytes, ...bytes]); printTail = null; }
+    const bytes = await make();
     const ch = S.printer.ch, size = 180;
     for (let i = 0; i < bytes.length; i += size) {
       const part = bytes.slice(i, i + size);
@@ -3045,7 +3024,7 @@ async function printBytesNow(make, keepTail) {
       await new Promise(r => setTimeout(r, 25));
     }
     return true;
-  } catch (e) { printTail = null; toast("No se pudo imprimir. Revisá que la impresora siga prendida y conectada.", "bad"); return false; }
+  } catch (e) { toast("No se pudo imprimir. Revisá que la impresora siga prendida y conectada.", "bad"); return false; }
 }
 function autoPrint(sale) { if (sale && S.printer && S.ticket.autoPrint) printCopy(sale, "paid"); }
 // Copias automáticas: "pending" al guardar un pedido y "paid" al cobrarlo. Cada ticket guarda en la cuenta
