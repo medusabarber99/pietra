@@ -550,6 +550,7 @@ body.phone .toast{text-align:center}
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="ubicacion.js"></script>
 <script src="iconos.js"></script>
+<script src="cupon.js"></script>
 <script>
 "use strict";
 /* ---------- Utilidades ---------- */
@@ -2710,6 +2711,7 @@ function viewConfig() {
             <label><input type="radio" name="t-pv" value="pendiente">Pedido pendiente</label><label><input type="radio" name="t-pv" value="venta" checked>Comprobante</label><label><input type="radio" name="t-pv" value="cierre">Cierre</label></div>
           <div id="t-preview"></div><small class="muted" id="t-pvinfo"></small></div></div>
       </div></div>
+      ${typeof CUPON !== "undefined" ? CUPON.card() : ""}
     </div></div>`;
 }
 
@@ -2776,6 +2778,7 @@ function mountConfig() {
   };
   mountPrinter();
   prev();
+  if (typeof CUPON !== "undefined") CUPON.mount(m);
   const imp = m.querySelector("#c-import"), impMsg = m.querySelector("#c-import-msg");
   imp.onchange = async e => {
     const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -3012,7 +3015,10 @@ async function escposLines(L, T) {
   return new Uint8Array(b);
 }
 async function printSale(sale, T) { return printBytes(() => escposFor(sale, T || S.ticket)); }
-async function printBytes(make) {
+// De a una impresión por vez: si entran dos juntas (por ejemplo una venta durante una tanda de cupones), la segunda espera.
+let printQueue = Promise.resolve();
+function printBytes(make) { const p = printQueue.then(() => printBytesNow(make)); printQueue = p.catch(() => {}); return p; }
+async function printBytesNow(make) {
   if (!S.printer) { toast("No hay impresora conectada.", "bad"); return false; }
   try {
     const bytes = await make();
