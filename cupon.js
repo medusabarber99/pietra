@@ -81,13 +81,29 @@ const CUPON = (() => {
     return new Uint8Array(b);
   }
 
+  // Largo del ticket en mm (sin el papel que suma la impresora hasta la cuchilla).
+  function lenMm() {
+    const t = C.t, cw = t.width - 2 * t.margin;
+    return C.lines.reduce((a, l, i) => { const im = l.type === "img" && imgs.get(l.text); return a + l.gap + (i ? t.extra : 0) + (l.type === "rule" ? l.size / 8 / D : l.type === "img" ? (im ? cw * l.scale / 100 * im.height / im.width : 0) : l.size / D); }, t.top + t.bottom);
+  }
+  // Lleva el ticket al largo pedido: reparte la diferencia entre los renglones o la deja en blanco abajo.
+  function setLen(mm, how) {
+    mark(""); const t = C.t, n = C.lines.length - 1, lim = (v, a, b) => Math.round(Math.min(b, Math.max(a, v)) * 100) / 100, left = () => mm - lenMm();
+    const spread = () => { if (n) t.extra = lim(t.extra + left() / n, -2, 15); }, below = () => { t.bottom = lim(t.bottom + left(), 0, 80); };
+    if (how === "abajo") { below(); if (Math.abs(left()) > .1) spread(); } else { spread(); if (Math.abs(left()) > .1) below(); }
+    if (left() < -.1) t.top = lim(t.top + left(), 0, 80);
+    all(true); return Math.abs(left()) <= .2 ? "" : `Con estos renglones y tamaños de letra, el largo ${left() < 0 ? "mínimo" : "máximo"} es ${show(lenMm())} mm.`;
+  }
+  const show = v => String(Math.round(v * 10) / 10).replace(".", ",");
+
   function draw() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       if (!root || !root.isConnected) return;
       const c = canvasFor(next); c.setAttribute("role", "img"); c.setAttribute("aria-label", "Vista previa del cupón");
       q("#cu-paper").replaceChildren(c);
-      q("#cu-info").textContent = `${C.t.width} mm de ancho × ${Math.round(c.height / D)} mm de largo. Arriba, la impresora suma sola unos ${HEAD_MM} mm en blanco.`;
+      q("#cu-info").textContent = `${show(C.t.width)} mm de ancho × ${show(lenMm())} mm de largo. Arriba, la impresora suma sola unos ${HEAD_MM} mm en blanco.`;
+      if (document.activeElement !== q("#cu-len")) q("#cu-len").value = Math.round(lenMm() * 10) / 10;
       q("#cu-warn").textContent = over.length ? `El renglón ${over.join(", ")} no entra: achicá la letra o el texto.` : "";
     });
   }
@@ -200,6 +216,7 @@ const CUPON = (() => {
         <strong>Ticket completo</strong><div class="cu-grid" id="cu-ticket"></div>
         <div class="actions end" style="flex-wrap:wrap"><button type="button" class="btn ghost" id="cu-undo">Deshacer</button><button type="button" class="btn ghost" id="cu-reset">Volver al original</button><button type="button" class="btn" id="cu-save">Guardar diseño</button></div></div>
       <div class="tk-preview cu-side"><div id="cu-paper"></div><small class="muted" id="cu-info"></small><small id="cu-warn" role="status" style="color:var(--bad)"></small>
+        <div class="cu-go"><label class="field"><span>Largo del ticket (mm)</span><input id="cu-len" class="text" type="number" min="10" max="300" step="any"></label><label class="field"><span>Dónde sumar o sacar</span><select id="cu-how" class="text"><option value="renglones">Entre renglones</option><option value="abajo">Blanco abajo</option></select></label></div>
         <div class="cu-go"><label class="field"><span>Próximo número</span><input id="cu-next" class="text" type="number" min="1" max="9999999" step="1"></label><label class="field"><span>Cantidad</span><input id="cu-qty" class="text" type="number" min="1" max="200" step="1"></label>
         ${S.phone ? `<p class="hint" style="margin:0;grid-column:1/-1">Desde el celular podés editar y guardar el diseño. Se imprime desde la PC de la caja.</p>` : ""}
         <button type="button" class="btn primary" id="cu-print" ${S.phone ? "hidden" : ""}>Imprimir</button></div></div>
@@ -223,6 +240,8 @@ const CUPON = (() => {
       };
       i.onerror = () => { URL.revokeObjectURL(u); toast("No se pudo leer esa imagen. Probá con otra.", "bad"); }; i.src = u;
     };
+    q("#cu-len").onchange = e => { const v = Number(e.target.value); if (v > 0) { const msg = setLen(Math.min(300, v), q("#cu-how").value); if (msg) toast(msg, "bad"); } e.target.value = Math.round(lenMm() * 10) / 10; };
+    q("#cu-len").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
     q("#cu-allsel").onclick = () => { group = group.size > 1 ? new Set([sel]) : new Set(C.lines.map((_, i) => i)); paint(); props(); };
     q("#cu-undo").onclick = () => { if (!past.length) return; C = JSON.parse(past.pop()); lastKey = ""; dirty = true; loadAll().then(() => all()); };
     q("#cu-reset").onclick = () => { mark(""); C = initial(); sel = 1; all(); toast("Diseño original. Tocá Guardar diseño para dejarlo así."); };
