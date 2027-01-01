@@ -881,6 +881,7 @@ function connectDb() {
   const coll = (q, key) => q.onSnapshot(snap => {
     const docs = snap.docs.map(d => ({id: d.id, ...d.data()}));
     if (key in RAW) { RAW[key] = docs; recompute(); } else S[key] = docs;
+    if (key === "sales" && !snap.metadata.fromCache) processRemotePrints();
     if (key === "deliveries") watchDeliveries(snap.metadata.fromCache);
     if (!snap.metadata.fromCache && (key === "sales" || key === "shifts")) S.liveAt = Date.now();
     done(key, snap.metadata.fromCache);
@@ -931,8 +932,9 @@ function render() {
   if (S.view === "config") $("#gearbtn").setAttribute("aria-current", "page"); else $("#gearbtn").removeAttribute("aria-current");
   $("#gearlabel").textContent = "Configuración";
   const bt = !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
-  $("#printerpill").innerHTML = S.phone || !bt || S.status === "loading" ? ""
+  $("#printerpill").innerHTML = S.phone || (!bt && !remoteOn()) || S.status === "loading" ? ""
     : S.printer ? `<button class="pill ok syncbtn" data-act="printer-menu" title="Impresora conectada: ${esc(S.printer.name)}">Impresora conectada</button>`
+    : remoteOn() ? `<button class="pill ok syncbtn" data-act="printer-remote" title="Los tickets salen por la PC que tiene la impresora">Imprime la otra PC</button>`
     : `<button class="pill off syncbtn" data-act="printer-connect" title="Tocá para conectar la impresora">${S.printerBusy ? "Conectando…" : "Impresora desconectada"}</button>`;
   $("#tabs").innerHTML = viewsHere().map(([k, l]) => `<button data-act="nav" data-view="${k}" ${S.view === k ? 'aria-current="page"' : ""}>${l}${k === "inventario" && low ? `<span class="dot" aria-label="${low} insumos con stock bajo">${low}</span>` : ""}</button>`).join("");
   const sh = currentShift();
@@ -1794,7 +1796,7 @@ async function holdTicket(btn) {
   }
   S.busy = false;
   if (!ok) { if (btn) btn.disabled = false; return; }
-  resetCart(); render(); toast(msg + (!S.printer && !S.phone ? " · sin impresora conectada" : ""));
+  resetCart(); render(); toast(msg + (remoteOn() ? " · imprime la otra PC" : !S.printer && !S.phone ? " · sin impresora conectada" : ""));
 }
 
 // Reabrir un ticket guardado en el panel del pedido para editarlo.
@@ -2089,7 +2091,7 @@ async function doCloseShift(sh, sales, sum, counted, btn) {
   if (S.busy || sales.some(isPending)) return; S.busy = true; btn.disabled = true; btn.textContent = "Cerrando…";
   saveNotesNow();
   const notes = (S.notesDraftId === sh.id && S.notesDraft != null ? S.notesDraft : (sh.notes || "")).trim();
-  const clean = sales.map(s => ({...s}));
+  const clean = sales.map(s => { const c = {...s}; delete c.prPending; delete c.prPaid; return c; });
   const closedAt = Date.now();
   let ok = await save(() => S.db.doc("shiftSales/" + sh.id).set({shiftId: sh.id, sales: clean}));
   // Las notas del turno se borran al cerrar; solo quedan impresas en el ticket de cierre.
@@ -2420,6 +2422,9 @@ const A = {
   "printer-menu": () => openModal("Impresora", `<div class="statusline"><span class="pill ok">Conectada: ${esc(S.printer ? S.printer.name : "")}</span></div>
       <div class="actions end"><button class="btn ghost" data-act="printer-off">Desconectar</button><button class="btn" id="ptest">Imprimir prueba</button></div>`,
       {onMount: d => d.querySelector("#ptest").onclick = () => printSale(sampleSale())}),
+  "printer-remote": () => openModal("Impresora", `<p class="hint" style="margin:0">Los tickets de esta PC se imprimen en la otra, la que tiene la impresora conectada. Esa PC tiene que estar con la app abierta.</p>
+      <div class="actions end"><button class="btn ghost" data-act="remote-off">Usar la impresora en esta PC</button><button class="btn" data-act="close-modal">Listo</button></div>`),
+  "remote-off": () => { setRemote(false); closeModal(); mountPrinter(); },
   "printer-off": () => { try { S.printer.dev.gatt.disconnect(); } catch (e) {} S.printer = null; closeModal(); mountPrinter(); },
   "cfg-lock": () => { leaveConfig(); S.view = "vender"; render(); toast("Configuración bloqueada"); },
   "ticket-view": el => openTicketView(el.dataset.id),
@@ -2908,8 +2913,8 @@ function findSale(id) {
 function openTicketView(id) {
   const s = findSale(id); if (!s) return;
   openModal(`Ticket #${s.num ?? ""}`, `<div style="display:grid;place-items:center">${receiptHtml(s, S.ticket)}</div>
-    ${S.printer ? "" : `<p class="hint">Para imprimir, conectá la impresora en Configuración.</p>`}
-    <div class="actions end"><button class="btn ghost" data-act="close-modal">Cerrar</button><button class="btn primary" id="tprint" ${S.printer ? "" : "disabled"}>Imprimir</button></div>`,
+    ${S.printer || remoteOn() ? "" : `<p class="hint">Para imprimir, conectá la impresora en Configuración.</p>`}
+    <div class="actions end"><button class="btn ghost" data-act="close-modal">Cerrar</button><button class="btn primary" id="tprint" ${S.printer || remoteOn() ? "" : "disabled"}>Imprimir</button></div>`,
     {onMount: d => d.querySelector("#tprint").onclick = async e => { e.target.disabled = true; await printCopy(s, s.status === "pending" ? "pending" : "paid", {manual: true}); e.target.disabled = false; }});
 }
 
@@ -2930,12 +2935,15 @@ function printerCard() {
     <div class="actions">${S.printer
       ? `<button class="btn" id="p-test">Imprimir prueba</button><button class="btn ghost" id="p-off">Desconectar</button>`
       : `<button class="btn primary" id="p-on" ${supported ? "" : "disabled"}>Conectar impresora</button>`}</div>
+    ${S.printer || S.phone ? "" : `<label class="check"><input type="checkbox" id="p-remote" ${remoteSetting() ? "checked" : ""}> Imprimir por la otra PC (la que tiene la impresora conectada)</label>`}
     <p class="hint" style="margin:0">Funciona con impresoras térmicas Bluetooth de bajo consumo (BLE) que usan ESC/POS, que son las más comunes en 58 y 80 mm.</p>`;
 }
 function mountPrinter() {
   const box = $("#c-printer"); if (!box) return;
   box.innerHTML = printerCard();
   const on = box.querySelector("#p-on"), off = box.querySelector("#p-off"), test = box.querySelector("#p-test");
+  const rem = box.querySelector("#p-remote");
+  if (rem) rem.onchange = () => { setRemote(rem.checked); mountPrinter(); render(); };
   if (on) on.onclick = async () => { on.disabled = true; on.textContent = "Buscando…"; printerMsg = ""; await connectPrinter(); mountPrinter(); render(); };
   if (off) off.onclick = () => { try { S.printer.dev.gatt.disconnect(); } catch (e) {} S.printer = null; mountPrinter(); render(); };
   if (test) test.onclick = async () => { test.disabled = true; await printSale(sampleSale(), tkDraft || S.ticket); test.disabled = false; };
@@ -2952,6 +2960,7 @@ async function connectPrinter() {
     S.printer = {dev, ch, name: dev.name || "Impresora"};
     dev.addEventListener("gattserverdisconnected", () => { S.printer = null; render(); mountPrinter(); toast("Se desconectó la impresora", "bad"); });
     toast("Impresora conectada");
+    remoteSeen.clear(); processRemotePrints();
   } catch (e) {
     const n = e && e.name, msg = String(e && e.message || "");
     if (n === "NotFoundError" && /cancel/i.test(msg)) printerMsg = "";
@@ -3032,12 +3041,13 @@ async function printBytesNow(make) {
     return true;
   } catch (e) { toast("No se pudo imprimir. Revisá que la impresora siga prendida y conectada.", "bad"); return false; }
 }
-function autoPrint(sale) { if (sale && S.printer && S.ticket.autoPrint) printCopy(sale, "paid"); }
+function autoPrint(sale) { if (sale && (S.printer || remoteOn()) && S.ticket.autoPrint) printCopy(sale, "paid"); }
 // Copias automáticas: "pending" al guardar un pedido y "paid" al cobrarlo. Cada ticket guarda en la cuenta
 // qué copia ya salió (printedPending / printedPaid), así no se repite aunque se toque dos veces o se cobre desde otro equipo.
 const printingNow = new Set();
 async function printCopy(sale, kind, opts = {}) {
-  if (!sale || !S.printer) return false;
+  if (!sale) return false;
+  if (!S.printer) return remoteOn() ? requestRemotePrint(sale, kind, opts) : false;
   const flag = kind === "pending" ? "printedPending" : "printedPaid";
   const key = (sale.id || sale.num) + ":" + kind;
   const live = sale.id ? S.sales.find(x => x.id === sale.id) : null;
@@ -3052,15 +3062,58 @@ async function printCopy(sale, kind, opts = {}) {
   if (ok && sale.id && (!already || kind === "pending")) queue("update", "sales/" + sale.id, kind === "pending" ? {printedPending: true, printedPendingAt: Date.now()} : {printedPaid: true}, `Ticket #${sale.num}: ${kind === "pending" ? "copia de pedido" : "comprobante"} impreso`);
   return ok;
 }
+/* ---------- Imprimir por la otra PC ----------
+   La impresora Bluetooth acepta una sola PC. En la otra se activa esta opción (queda guardada en ese equipo): el pedido
+   de impresión viaja dentro del ticket (prPending / prPaid) y lo imprime la PC que tiene la impresora conectada. */
+const REMOTE_KEY = "pietra-print-remote";
+const REMOTE_MAX_MS = 10 * 60000; // pedidos más viejos no se imprimen: se descartan
+const PR_FIELD = {pending: "prPending", paid: "prPaid"};
+function remoteSetting() { try { return localStorage.getItem(REMOTE_KEY) === "1"; } catch (e) { return false; } }
+const remoteOn = () => !S.phone && !S.printer && remoteSetting();
+function setRemote(on) { try { on ? localStorage.setItem(REMOTE_KEY, "1") : localStorage.removeItem(REMOTE_KEY); } catch (e) {} }
+const withoutPr = s => { const c = JSON.parse(JSON.stringify(s)); delete c.prPending; delete c.prPaid; return c; };
+function requestRemotePrint(sale, kind, opts = {}) {
+  const live = S.sales.find(x => x.id === sale.id), field = PR_FIELD[kind];
+  if (!live) { toast("Ese ticket es de un turno cerrado: imprimilo desde la PC de la impresora.", "bad"); return false; }
+  if (!opts.manual && (live[kind === "pending" ? "printedPending" : "printedPaid"] || live[field])) return false;
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  queue("update", "sales/" + sale.id, {[field]: {id, at: Date.now(), manual: !!opts.manual, doc: withoutPr(sale)}}, `Ticket #${sale.num}: enviado a imprimir`);
+  setTimeout(() => {
+    const now = S.sales.find(x => x.id === sale.id);
+    if (now && now[field] && now[field].id === id) toast(`El ticket #${sale.num} todavía no se imprimió. Revisá que la otra PC tenga la app abierta y la impresora conectada.`, "bad");
+  }, 20000);
+  return true;
+}
+const remoteSeen = new Set(); // pedidos ya tomados por esta PC: cada uno se imprime una sola vez
+function processRemotePrints() {
+  if (!S.printer || S.phone) return;
+  S.sales.forEach(s => ["pending", "paid"].forEach(kind => {
+    const field = PR_FIELD[kind], req = s[field];
+    if (!req || !req.id || !req.doc || remoteSeen.has(req.id)) return;
+    remoteSeen.add(req.id);
+    printRemote(s, kind, field, req);
+  }));
+}
+async function printRemote(s, kind, field, req) {
+  const old = Date.now() - (req.at || 0) > REMOTE_MAX_MS;
+  if (!old && !s.cancelled) {
+    const had = !!s[kind === "pending" ? "printedPending" : "printedPaid"];
+    const ok = await printCopy({...req.doc, id: s.id}, kind, {manual: !!req.manual});
+    // Si falló, el pedido queda guardado y se reintenta al volver a conectar la impresora.
+    if (!ok && (req.manual || !had)) return;
+  }
+  const now = S.sales.find(x => x.id === s.id);
+  if (now && now[field] && now[field].id === req.id) queue("update", "sales/" + s.id, {[field]: null}, `Ticket #${s.num}: impresión resuelta`);
+}
 // Botón "Imprimir ticket" de un pedido guardado: imprime cómo está ahora (también lo que se está editando sin guardar).
 async function printPendingNow(sale, btn) {
   if (!sale || !isPending(sale)) return;
-  if (!S.printer) { toast("Conectá la impresora (arriba, en el estado de la impresora) para imprimir.", "bad"); return; }
-  const label = btn ? btn.textContent : "";
+  if (!S.printer && !remoteOn()) { toast("Conectá la impresora (arriba, en el estado de la impresora) para imprimir.", "bad"); return; }
+  const remote = remoteOn(), label = btn ? btn.textContent : "";
   if (btn) { btn.disabled = true; btn.textContent = "Imprimiendo…"; }
   const ok = await printCopy(sale, "pending", {manual: true});
   if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = label; }
-  if (ok) toast(`Ticket #${sale.num} impreso`);
+  if (ok) toast(`Ticket #${sale.num} ${remote ? "enviado a la otra PC" : "impreso"}`);
 }
 
 // Ticket de cierre de turno: resumen de ventas, cobros, caja, cadete, productos y notas.
